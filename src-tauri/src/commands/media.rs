@@ -823,13 +823,19 @@ fn start_playback_inner(
                         //     to First Play. With NO request at all the disc reached its
                         //     authored menu at 62.0 s and stayed there.
                         //   * Measured, Summer Wars: authored menu at 6.0 s, no request.
-                        //   * `libvlc_media_player_navigate_menu()` (INPUT_NAV_MENU) is
-                        //     rejected on every Blu-ray measured, and VLC's
-                        //     DEMUX_NAV_MENU handler then falls back to synthesising a
-                        //     BD_VK_POPUP key, which can activate a menu button the user
-                        //     never chose (measured on Mary, Summer Wars, Patlabor 2).
-                        //     For DVD/ISO that handler is the correct one
-                        //     (dvdnav_menu_call), so it is still used there — once.
+                        //   * `libvlc_media_player_navigate_menu()` (INPUT_NAV_MENU)
+                        //     is rejected on every Blu-ray measured WHILE FIRST PLAY
+                        //     HOLDS THE MASK, and VLC's DEMUX_NAV_MENU handler then
+                        //     falls back to synthesising a BD_VK_POPUP key, which can
+                        //     activate a menu button the user never chose (measured on
+                        //     Mary, Summer Wars, Patlabor 2). The mask belongs to the
+                        //     first-play object, so the same call is accepted once the
+                        //     disc has moved on: verified on Summer Wars, a menu call
+                        //     during the feature returned to the Top Menu in 0.21 s.
+                        //     That is why the user-facing Menu button
+                        //     (`player_return_to_menu` -> `dispatch_main_menu`) still
+                        //     uses it. For DVD/ISO it is the documented mechanism
+                        //     (dvdnav_menu_call), so it is used there too — once.
                         //
                         // There is deliberately no seek: seeking into the current
                         // title is not a menu call. On Mary it lands on the next

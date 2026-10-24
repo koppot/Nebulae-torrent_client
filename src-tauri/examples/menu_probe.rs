@@ -105,7 +105,18 @@ fn apply(lib: &VlcLib, mp: *mut std::ffi::c_void, action: &str) {
             let t = unsafe { find_menu_title(lib, mp as usize) }.unwrap_or(0);
             unsafe { (lib.libvlc_media_player_set_title)(m, t) };
         }
+        // Menu-button activation: the app's `player_menu_navigate(mode 0)`
+        // (libvlc_navigate_mode_t 0 = activate).
+        "select" => unsafe { (lib.libvlc_media_player_navigate)(m, 0) },
+        // Play again: the app's `replay` -> `player_seek(0)`.
+        "restart" => unsafe { (lib.libvlc_media_player_set_time)(m, 0) },
         other => {
+            if let Some(rest) = other.strip_prefix("navigate") {
+                if let Ok(n) = rest.parse::<i32>() {
+                    unsafe { (lib.libvlc_media_player_navigate)(m, n) };
+                    return;
+                }
+            }
             if let Some(rest) = other.strip_prefix("title") {
                 if let Ok(n) = rest.parse::<i32>() {
                     unsafe { (lib.libvlc_media_player_set_title)(m, n) };

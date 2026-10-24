@@ -118,6 +118,46 @@ silent no-op on both platforms.
 Verified: `dvd://` on a real DVD reaches "DVD Menu" (flags `0x0003`) and
 classifies as `TitleKind::Menu`.
 
+### 5.3 The interactive controls still work (Summer Wars, headless, real disc)
+
+Script `select@9.0,nav@30.0` — `select` is the app's `player_menu_navigate(mode 0)`
+(menu-button activation), `nav` is `INPUT_NAV_MENU` (the user-facing Menu button /
+`player_return_to_menu`):
+
+```
+t=  0.11 cur=7/8 flags=0x0000 dur=5255      <- First Play logo, kind=Video
+t=  6.12 cur=0/8 flags=0x0003 MENU          <- authored menu reached unaided
+-> select at t=9.02s                        <- activate the highlighted button
+t=  9.44 cur=2/8 flags=0x0000 dur=9217      <- 9.2 s intro plays
+t= 19.30 cur=1/8 flags=0x0000 dur=6840917   <- THE FEATURE (1 h 54 m)
+-> nav at t=30.05s                          <- Menu button, during the feature
+t= 30.26 cur=0/8 flags=0x0003 MENU          <- back at the Top Menu, 0.21 s
+FINAL cur=0/8, kind = Menu
+```
+
+So menu activation, the return-to-menu control and (separately) "Play again" all
+work on the disc this repair was reported against.
+
+**Play again** (`replay` -> `player_seek(0)`), script `select@9.0,restart@38.0`,
+feature playing at `time=17926`:
+
+```
+t= 38.05 time=17926   -> restart at t=38.05s
+t= 38.16 time=3380
+t= 38.27 time=0       <- and stays at 0
+```
+
+### 5.4 Correction: the mask is first-play-scoped, not permanent
+
+An earlier revision of the code comment claimed `INPUT_NAV_MENU` "is rejected on
+every Blu-ray measured". That is only true **while the disc's first-play object
+holds the mask**. Measured on Summer Wars, the same call issued during the
+feature returned to the Top Menu in 0.21 s with no `menu call masked` line. The
+mask belongs to the first-play object, and the feature runs under a different
+one. This is why the user-facing Menu button can keep using `INPUT_NAV_MENU`; it
+is the *startup* watcher that must not, because at startup the disc is in first
+play and the call would be dropped or trigger the `BD_VK_POPUP` fallback.
+
 ### 5.2 A discarded rule, and why
 
 An earlier revision of the watcher stopped observing as soon as a *plain video
