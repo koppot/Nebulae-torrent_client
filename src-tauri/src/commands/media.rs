@@ -2310,6 +2310,52 @@ fn resolve_disc_target(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Refuse to STORE a record the resolver could never play.
+///
+/// `resolve_disc_target` refuses an ambiguous collection root, because picking
+/// one of several unrelated discs plays a different title than the record is
+/// about (that is exactly how the library entry "Summer Wars" came to play
+/// "Fullmetal Alchemist: Conqueror of Shamballa"). Storing such a path would
+/// create a record that can only ever fail, so the import path refuses it too
+/// and names the disc folders, telling the user which one to pick instead.
+///
+/// Legitimate shapes are NOT refused:
+///   * a file or ISO                     -> resolves on its own
+///   * a single disc folder              -> `resolve_disc_target` resolves it
+///   * a numbered multi-disc set         -> `resolve_disc_target` picks disc 1
+///   * a disc-less folder of video files -> plays its largest video
+///
+/// Pure apart from filesystem probing, so the contract is unit-testable.
+fn external_media_import_check(path: &str) -> Result<(), String> {
+    let p = Path::new(path);
+    if !p.is_dir() {
+        return Ok(());
+    }
+    if resolve_disc_target(p).is_some() {
+        return Ok(());
+    }
+    let mut discs = Vec::new();
+    collect_disc_candidates(p, 0, &mut discs);
+    if discs.len() < 2 {
+        // No disc roots at all: a plain folder of video files, which is a
+        // legitimate record. (A single disc root would have resolved above.)
+        return Ok(());
+    }
+    discs.sort();
+    let examples: Vec<String> = discs
+        .iter()
+        .take(2)
+        .map(|d| d.display().to_string())
+        .collect();
+    Err(format!(
+        "'{}' contains {} separate discs, so a library entry for it could not tell \
+         which one to play. Add the disc folder directly (for example '{}').",
+        p.display(),
+        discs.len(),
+        examples.join("' or '")
+    ))
+}
+
 /// Largest video file under a directory (recursive) - the main feature
 /// when no disc image exists.
 fn find_main_video(dir: &Path) -> Option<PathBuf> {
@@ -2645,6 +2691,54 @@ mod tests {
             sw
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_import_refuses_a_collection_root_the_resolver_would_refuse() {
+        // Regression: the library record for "Summer Wars" pointed at the UHD
+        // collection root. Storing that is what made the entry play a sibling
+        // disc, so the import path must refuse it and say which folder to use.
+        let base = disc_fixture(
+            "import-collection",
+            &[
+                "Fullmetal Alchemist The Movie - Conqueror of Shamballa (2005) UHD JDM",
+                "Summer War (2009) UHD",
+            ],
+        );
+        let err = external_media_import_check(base.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("2 separate discs"), "unexpected error: {err}");
+        assert!(
+            err.contains("Summer War (2009) UHD"),
+            "the error must name a usable folder: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_import_accepts_every_legitimate_shape() {
+        // A single disc folder (the corrected Summer Wars record).
+        let single = disc_fixture("import-single", &["Summer War (2009) UHD"]);
+        assert!(external_media_import_check(single.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&single);
+
+        // A legitimate multi-disc set: disc 1 is the authored first disc, so
+        // the record plays and must NOT be refused.
+        let set = disc_fixture("import-set", &["Show Disc 2", "Show Disc 1"]);
+        assert!(external_media_import_check(set.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&set);
+
+        // A disc-less folder of video files: plays its largest video.
+        let plain = disc_fixture("import-plain", &[]);
+        std::fs::write(plain.join("feature.mkv"), b"x").unwrap();
+        assert!(external_media_import_check(plain.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&plain);
+
+        // A file or ISO resolves on its own.
+        let iso = disc_fixture("import-iso", &[]);
+        let iso_path = iso.join("Movie.iso");
+        std::fs::write(&iso_path, b"x").unwrap();
+        assert!(external_media_import_check(iso_path.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&iso);
     }
 
     #[test]
@@ -3193,6 +3287,9 @@ pub fn add_external_media(
 ) -> Result<(), String> {
     let release_root = release_root_of(&path);
     let path = release_root;
+    // Never store a record the resolver would refuse: a collection root would
+    // create a library entry that can only ever fail.
+    external_media_import_check(&path)?;
     let mut items = read_external_store(&app);
     if items.iter().any(|m| m.path == path) {
         return Ok(());
