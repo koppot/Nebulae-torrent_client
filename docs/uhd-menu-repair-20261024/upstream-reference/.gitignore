@@ -1,0 +1,4 @@
+# Upstream GPL/LGPL sources are kept for offline reference only; see README.md
+*
+!.gitignore
+!README.md
