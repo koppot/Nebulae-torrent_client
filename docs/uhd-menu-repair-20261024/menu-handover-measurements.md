@@ -59,6 +59,25 @@ The disc reaches the same menu at 62 s with no request at all.
   (`Fullmetal Alchemist`). Fixed in the resolver, not in the player.
 * **Mary** opened the correct disc. It is blocked by a missing clip — see §4.
 
+### 3.1 Both halves of the fix: resolve AND import
+
+`resolve_disc_target` refuses an ambiguous collection root, so a stored record
+pointing at one now fails with a descriptive error instead of playing a sibling
+disc. That alone is not enough: the import path would still *store* such a
+record, recreating the same defect at a different moment (the entry saves fine
+and can only ever fail on play).
+
+`external_media_import_check`, applied in `add_external_media` before the record
+is written, refuses exactly the shapes the resolver refuses — several disc roots
+that are not a numbered disc set — and names the disc folders so the user knows
+which one to add instead. Measured precondition: the real collection root
+`/Volumes/300TB/UHD` holds **20** BDMV roots at depth 0 (the scan limit is 4),
+so it is refused.
+
+Legitimate shapes are unaffected, each pinned by a test: a single disc folder, a
+numbered multi-disc set (resolves to disc 1), a disc-less folder of video files,
+and a file or ISO.
+
 ## 4. Mary: the disc image is incomplete (read-only finding)
 
 `BDMV/STREAM/00005.m2ts` is **absent** from the disc (only `00005.clpi` exists;
