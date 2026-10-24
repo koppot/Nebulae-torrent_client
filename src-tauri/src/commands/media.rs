@@ -197,6 +197,44 @@ fn menu_watch_step(kind: engine::TitleKind, elapsed_ms: u64) -> MenuWatchStep {
     MenuWatchStep::KeepWatching
 }
 
+/// Which menu request, if any, the startup watcher may issue.
+///
+/// The watcher's default is to issue NOTHING and observe the disc's own
+/// handover (see [`MenuWatchStep`]). Only DVD/ISO asks, and only once, because
+/// dvdnav has no equivalent authored handover contract and its menu call is the
+/// documented mechanism for those formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuRequest {
+    /// Observe only.
+    None,
+    /// `libvlc_media_player_navigate_menu()` -> `dvdnav_menu_call()`.
+    NavigateMenu,
+    /// `libvlc_media_player_set_title(menu_index)`: on DVD the menu lives in
+    /// title 0, so this is dvdnav's menu domain, not a blind title jump. It is
+    /// also the only mechanism available when the runtime does not export the
+    /// navigate_menu extension.
+    SetTitle,
+}
+
+/// Pure selector for the startup menu request. Kept separate from the watcher
+/// so the platform contract is unit-testable.
+///
+/// Blu-ray NEVER gets a request on any platform: the disc's own first-play
+/// program always hands off to its authored Top Menu unaided (measured), and
+/// asking anyway either gets dropped while `menu_call_mask` is set or races the
+/// disc's own state machine. On Blu-ray the `DEMUX_NAV_MENU` handler additionally
+/// synthesises a `BD_VK_POPUP` key when the call is masked, which can activate a
+/// menu button the user never chose.
+fn startup_menu_request(is_bluray: bool, has_navigate_menu: bool) -> MenuRequest {
+    if is_bluray {
+        MenuRequest::None
+    } else if has_navigate_menu {
+        MenuRequest::NavigateMenu
+    } else {
+        MenuRequest::SetTitle
+    }
+}
+
 /// Resolve what to play for a save path / file / folder. A disc image or
 /// disc folder ALWAYS wins over loose episode files; a disc-less folder
 /// plays its largest video file (the main feature).
@@ -865,18 +903,24 @@ fn start_playback_inner(
                                 return;
                             }
 
-                            // DVD/ISO: dvdnav's own menu call. This is the
-                            // documented mechanism for those formats and the same
-                            // one the user-facing "return to menu" control uses, so
-                            // it is issued ONCE (a second call would toggle back out
-                            // of the menu) and then observed like the Blu-ray path.
-                            // It is deliberately not used for Blu-ray: libVLC's
-                            // DEMUX_NAV_MENU handler for bluray falls back to
-                            // synthesising a BD_VK_POPUP key when the disc masks the
-                            // menu call, which can activate a menu button the user
-                            // never chose (measured on Mary, Summer Wars, Patlabor 2).
-                            if !bluray_tree {
-                                if let Some(navigate_menu) = lib.libvlc_media_player_navigate_menu {
+                            // DVD/ISO: dvdnav's own menu call, issued ONCE (a
+                            // second call would toggle back out of the menu) and
+                            // then observed like the Blu-ray path. Blu-ray gets no
+                            // request at all; see `startup_menu_request`.
+                            //
+                            // The `set_title(menu_index)` fallback is kept here and
+                            // ONLY here. On DVD the menu lives in title 0, so this is
+                            // dvdnav's menu domain rather than a blind title jump —
+                            // and it is the only mechanism available on a runtime
+                            // without the navigate_menu extension (the bundled
+                            // Windows runtime is stock VLC 3.0.21, and Linux uses the
+                            // system libvlc, so neither exports it).
+                            match startup_menu_request(
+                                bluray_tree,
+                                lib.libvlc_media_player_navigate_menu.is_some(),
+                            ) {
+                                MenuRequest::None => {}
+                                MenuRequest::NavigateMenu => {
                                     let _mp_guard = match state.media_player_cell.lock() {
                                         Ok(g) => g,
                                         Err(_) => return,
@@ -884,8 +928,29 @@ fn start_playback_inner(
                                     tracing::info!(
                                         "[player] menu watcher: INPUT_NAV_MENU (DVD/ISO)"
                                     );
+                                    if let Some(navigate_menu) =
+                                        lib.libvlc_media_player_navigate_menu
+                                    {
+                                        unsafe {
+                                            navigate_menu(mp as *mut c_void);
+                                        }
+                                    }
+                                }
+                                MenuRequest::SetTitle => {
+                                    let _mp_guard = match state.media_player_cell.lock() {
+                                        Ok(g) => g,
+                                        Err(_) => return,
+                                    };
+                                    let menu_title =
+                                        unsafe { engine::find_menu_title(&lib, mp) }.unwrap_or(0);
+                                    tracing::info!(
+                                        "[player] menu watcher: set_title({menu_title}) (DVD/ISO, no navigate_menu symbol)"
+                                    );
                                     unsafe {
-                                        navigate_menu(mp as *mut c_void);
+                                        (lib.libvlc_media_player_set_title)(
+                                            mp as *mut c_void,
+                                            menu_title,
+                                        );
                                     }
                                 }
                             }
@@ -2716,6 +2781,27 @@ mod tests {
     }
 
     #[test]
+    fn test_startup_menu_request_never_forces_a_bluray_title() {
+        // Blu-ray: observe only, on every platform and every runtime. The disc
+        // reaches its authored menu unaided (Summer Wars 6.0 s, Patlabor 2
+        // 62.0 s), and asking either gets dropped or races the disc's own
+        // state machine (measured: Patlabor 2 oscillated menu <-> First Play).
+        assert_eq!(startup_menu_request(true, true), MenuRequest::None);
+        assert_eq!(startup_menu_request(true, false), MenuRequest::None);
+    }
+
+    #[test]
+    fn test_startup_menu_request_keeps_dvd_working_without_the_extension() {
+        // DVD/ISO with the navigate_menu extension (the patched macOS runtime):
+        // the documented dvdnav call.
+        assert_eq!(startup_menu_request(false, true), MenuRequest::NavigateMenu);
+        // DVD/ISO without it (bundled Windows runtime = stock VLC 3.0.21;
+        // Linux uses the system libvlc): fall back to title 0, which on DVD is
+        // the menu domain. Without this the DVD path would silently do nothing.
+        assert_eq!(startup_menu_request(false, false), MenuRequest::SetTitle);
+    }
+
+    #[test]
     fn test_menu_watch_observes_and_never_forces() {
         use engine::TitleKind;
         // A disc whose first-play object masks menu calls: the watcher keeps
@@ -2791,8 +2877,7 @@ mod tests {
         );
     }
 
-    /// Architecture guard: the app must never seek to an arbitrary position.
-    /// A blind `set_position` is what broke Mary (it landed on the next masked
+    /// Architecture guard: the app must never seek to an arbitrary position.    /// A blind `set_position` is what broke Mary (it landed on the next masked
     /// intro) and what would jump into the middle of Summer Wars' 902-item
     /// first-play playlist. The only seek the app may perform is the user's own
     /// seekbar, which uses `set_time` with the position the user chose.
