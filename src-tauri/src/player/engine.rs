@@ -109,40 +109,92 @@ pub struct VlcTitleDescription {
 pub const INPUT_TITLE_MENU: u32 = 0x01;
 pub const INPUT_TITLE_INTERACTIVE: u32 = 0x02;
 
-/// Return true if the current title is the disc's authored TOP MENU.
+/// What the player is currently sitting on, derived from the active
+/// title's flags and duration.
 ///
-/// Only INPUT_TITLE_MENU (0x01) qualifies. INPUT_TITLE_INTERACTIVE (0x02)
-/// must NOT be treated as "at menu": VLC's bluray demux (3.0.23
-/// modules/access/bluray.c, blurayInitTitles) flags EVERY HDMV title that
-/// has a movie object as INTERACTIVE — including First Play, the intro
-/// chain, and feature titles — so a 0x02-based test reports "at menu"
+/// INPUT_TITLE_INTERACTIVE (0x02) is NOT "at menu": VLC's bluray demux
+/// (3.0.23 modules/access/bluray.c, blurayInitTitles) flags EVERY HDMV
+/// title that has a movie object as INTERACTIVE — First Play, the intro
+/// chain, and feature titles — so a 0x02-based "menu" test reports true
 /// from the first poll on a pure-HDMV disc (observed on Patlabor 2 UHD:
 /// at_menu was true during the studio logos). dvdnav (modules/access/
 /// dvdnav.c) likewise marks only its menu title with INPUT_TITLE_MENU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleKind {
+    /// No title list yet (demuxer still starting), an out-of-range index,
+    /// or a title libVLC has not described yet (no flags, no duration).
+    Unknown,
+    /// The disc's authored top menu (INPUT_TITLE_MENU).
+    Menu,
+    /// An interactive title (INPUT_TITLE_INTERACTIVE, not the menu): First
+    /// Play, the intro chain, or any HDMV title whose movie object drives
+    /// playback. libVLC reports get_time == -1 for these — the clock only
+    /// runs for plain video titles — so an unavailable time here is NOT
+    /// evidence of a decryption failure.
+    Interactive,
+    /// A plain video title: a feature or a bonus clip.
+    Video,
+}
+
+/// Classify a title from its VLC flags and duration.
 ///
-/// Title indices are validated defensively: libvlc_media_player_get_title
-/// returns -1 while the demuxer is still starting.
+/// Pure function (no libVLC) so the startup and liveness decisions are
+/// unit-testable: see `TitleKind` for why 0x02 must not mean "menu", and
+/// why `Interactive` must not be reported as a decryption failure.
+pub fn classify_title(flags: u32, duration_ms: i64) -> TitleKind {
+    if flags & INPUT_TITLE_MENU != 0 {
+        TitleKind::Menu
+    } else if flags & INPUT_TITLE_INTERACTIVE != 0 {
+        TitleKind::Interactive
+    } else if duration_ms > 0 {
+        TitleKind::Video
+    } else {
+        TitleKind::Unknown
+    }
+}
+
+/// Flags and duration of the active title, without materialising its name.
 ///
 /// # Safety
 /// Caller must ensure `mp` is a valid pointer to a live libVLC media player.
-pub unsafe fn is_menu_title(lib: &VlcLib, mp: usize) -> bool {
+unsafe fn current_title_flags(lib: &VlcLib, mp: usize) -> Option<(u32, i64)> {
     let m = mp as *mut c_void;
     let mut titles: *mut *mut VlcTitleDescription = std::ptr::null_mut();
     // libvlc_media_player_get_full_title_descriptions fills titles pointer
     // and returns the entry count (NOT NULL-terminated; <= 0 on none/error).
     let n = (lib.libvlc_media_player_get_full_title_descriptions)(m, &mut titles);
     if n <= 0 || titles.is_null() {
-        return false;
+        return None;
     }
+    // libvlc_media_player_get_title returns -1 while the demuxer starts.
     let current = (lib.libvlc_media_player_get_title)(m);
     if current < 0 || current >= n {
         (lib.libvlc_title_descriptions_release)(titles, n);
-        return false;
+        return None;
     }
     let t = &**titles.add(current as usize);
-    let is_menu = (t.i_flags & INPUT_TITLE_MENU) != 0;
+    let out = (t.i_flags, t.i_duration);
     (lib.libvlc_title_descriptions_release)(titles, n);
-    is_menu
+    Some(out)
+}
+
+/// Kind of the title the player is currently on.
+///
+/// # Safety
+/// Caller must ensure `mp` is a valid pointer to a live libVLC media player.
+pub unsafe fn current_title_kind(lib: &VlcLib, mp: usize) -> TitleKind {
+    match current_title_flags(lib, mp) {
+        Some((flags, duration_ms)) => classify_title(flags, duration_ms),
+        None => TitleKind::Unknown,
+    }
+}
+
+/// Return true if the current title is the disc's authored TOP MENU.
+///
+/// # Safety
+/// Caller must ensure `mp` is a valid pointer to a live libVLC media player.
+pub unsafe fn is_menu_title(lib: &VlcLib, mp: usize) -> bool {
+    current_title_kind(lib, mp) == TitleKind::Menu
 }
 
 /// Return the 0-based index of the first title marked with INPUT_TITLE_MENU, if any.
@@ -174,37 +226,6 @@ pub unsafe fn find_menu_title(lib: &VlcLib, mp: usize) -> Option<i32> {
 /// Caller must ensure `mp` is a valid pointer to a live libVLC media player.
 pub unsafe fn has_menu_title(lib: &VlcLib, mp: usize) -> bool {
     find_menu_title(lib, mp).is_some()
-}
-
-/// Return true if the currently active title is First Play or a short intro clip (<= 300s).
-///
-/// # Safety
-/// Caller must ensure `mp` is a valid pointer to a live libVLC media player.
-pub unsafe fn is_first_play_or_intro(lib: &VlcLib, mp: usize) -> bool {
-    let m = mp as *mut c_void;
-    let mut titles: *mut *mut VlcTitleDescription = std::ptr::null_mut();
-    let n = (lib.libvlc_media_player_get_full_title_descriptions)(m, &mut titles);
-    if n <= 0 || titles.is_null() {
-        return false;
-    }
-    let current = (lib.libvlc_media_player_get_title)(m);
-    if current < 0 || current >= n {
-        (lib.libvlc_title_descriptions_release)(titles, n);
-        return false;
-    }
-    let t = &**titles.add(current as usize);
-    let dur_s = t.i_duration / 1000;
-    let is_short = dur_s <= 300;
-    let is_named_fp = if !t.psz_name.is_null() {
-        let cstr = std::ffi::CStr::from_ptr(t.psz_name);
-        cstr.to_string_lossy()
-            .to_ascii_lowercase()
-            .contains("first play")
-    } else {
-        false
-    };
-    (lib.libvlc_title_descriptions_release)(titles, n);
-    is_named_fp || is_short
 }
 
 /// Mirror of libvlc_chapter_description_t (C layout, header-verified).
@@ -923,5 +944,64 @@ mod tests {
         let path = "/Volumes/Media/Fuuka (2017)/FUUKA_CS_D1";
         let encoded = encode_mrl_path(path);
         assert_eq!(encoded, "/Volumes/Media/Fuuka%20%282017%29/FUUKA_CS_D1");
+    }
+
+    #[test]
+    fn test_classify_title_menu_wins_over_interactive() {
+        // VLC's synthetic "Top Menu" entry is MENU|INTERACTIVE (0x03).
+        assert_eq!(
+            classify_title(INPUT_TITLE_MENU | INPUT_TITLE_INTERACTIVE, 0),
+            TitleKind::Menu
+        );
+        assert_eq!(classify_title(INPUT_TITLE_MENU, 0), TitleKind::Menu);
+    }
+
+    #[test]
+    fn test_classify_title_interactive_is_not_menu() {
+        // Regression: INPUT_TITLE_INTERACTIVE is set on First Play, the
+        // intro chain and HDMV features. Treating it as "at menu" reported
+        // the authored menu from the first poll (Patlabor 2 UHD studio
+        // logos) and stopped the startup watcher early.
+        assert_eq!(
+            classify_title(INPUT_TITLE_INTERACTIVE, 30_030),
+            TitleKind::Interactive
+        );
+        assert_eq!(
+            classify_title(INPUT_TITLE_INTERACTIVE, 0),
+            TitleKind::Interactive
+        );
+    }
+
+    #[test]
+    fn test_classify_title_video_needs_a_duration() {
+        assert_eq!(classify_title(0, 6_169_371), TitleKind::Video);
+        // Flags 0 with no duration: libVLC has not described the title yet
+        // (Mary's feature reports 0/0 while the playlist is still loading).
+        assert_eq!(classify_title(0, 0), TitleKind::Unknown);
+        assert_eq!(classify_title(0, -1), TitleKind::Unknown);
+    }
+
+    #[test]
+    fn test_classify_title_liveness_never_claims_a_stalled_video_by_default() {
+        // The liveness check only reports a decryption failure for a title
+        // VLC has described as a plain video title. Everything else must
+        // stay out of that branch: a menu, an interactive First Play / intro
+        // chain, or a title the demuxer has not described yet.
+        for (flags, dur) in [
+            (0u32, 0i64),
+            (0, -1),
+            (INPUT_TITLE_INTERACTIVE, 0),
+            (INPUT_TITLE_INTERACTIVE, 62_061),
+            (INPUT_TITLE_MENU, 0),
+            (INPUT_TITLE_MENU | INPUT_TITLE_INTERACTIVE, 600_600),
+        ] {
+            assert_ne!(
+                classify_title(flags, dur),
+                TitleKind::Video,
+                "flags=0x{flags:04x} dur={dur} must not be treated as a stalled video title"
+            );
+        }
+        // Only a described video title reaches the failure branch.
+        assert_eq!(classify_title(0, 6_169_371), TitleKind::Video);
     }
 }

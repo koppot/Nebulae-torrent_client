@@ -20,7 +20,7 @@
 //! its authored menu title (INPUT_TITLE_MENU == 0x01).
 
 use nebulae_torrent_client_lib::player::engine::{
-    find_menu_title, format_disc_mrl, is_first_play_or_intro, is_menu_title, VlcLib,
+    current_title_kind, find_menu_title, format_disc_mrl, is_menu_title, VlcLib,
     VlcTitleDescription,
 };
 use std::ffi::{CStr, CString};
@@ -247,8 +247,8 @@ fn main() {
         if let Some(c) = curinfo {
             println!("  current title {cur}: {c:?}");
         }
-        let fp = unsafe { is_first_play_or_intro(&lib, mp as usize) };
-        println!("  is_first_play_or_intro(current) = {fp}");
+        let kind = unsafe { current_title_kind(&lib, mp as usize) };
+        println!("  current title kind = {kind:?}");
         match reached {
             Some(el) => println!("  RESULT: reached authored menu at t={el:.2}s"),
             None => println!("  RESULT: DID NOT REACH the authored menu"),

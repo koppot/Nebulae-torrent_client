@@ -143,6 +143,16 @@ pub struct ResolvedPlayback {
 /// Resolve what to play for a save path / file / folder. A disc image or
 /// disc folder ALWAYS wins over loose episode files; a disc-less folder
 /// plays its largest video file (the main feature).
+/// True when the resolved disc root is a Blu-ray BDMV tree. Drives which
+/// menu-call mechanism the startup watcher uses: Blu-ray accepts only
+/// `set_title(menu_index)` (INPUT_SET_TITLE), DVD/ISO keeps
+/// `navigate_menu()` (INPUT_NAV_MENU -> dvdnav_menu_call). An ISO is left
+/// on the existing path: its kind is not known before the demuxer opens it.
+fn is_bluray_tree(path: &str) -> bool {
+    let p = Path::new(path);
+    p.is_dir() && (p.join("BDMV").is_dir() || p.join("bdmv").is_dir())
+}
+
 fn resolve_playback(file_path: &str) -> Result<ResolvedPlayback, String> {
     let path = Path::new(file_path);
     if !path.exists() {
@@ -190,6 +200,28 @@ fn resolve_playback(file_path: &str) -> Result<ResolvedPlayback, String> {
                     external: false,
                 });
             }
+        }
+        // A folder that holds SEVERAL unrelated discs (a collection root:
+        // "…/UHD" with one subfolder per film) must never fall through to
+        // "largest video file anywhere below" either — that plays a
+        // different title than the one that was opened. Name the ambiguity
+        // so the user opens the actual disc folder.
+        let mut stray_discs = Vec::new();
+        collect_disc_candidates(path, 0, &mut stray_discs);
+        if stray_discs.len() > 1 {
+            stray_discs.sort();
+            let examples: Vec<String> = stray_discs
+                .iter()
+                .take(2)
+                .map(|p| p.display().to_string())
+                .collect();
+            return Err(format!(
+                "'{}' contains {} separate discs, so Nebulae cannot tell which one to play. \
+                 Open the disc folder directly (for example '{}').",
+                path.display(),
+                stray_discs.len(),
+                examples.join("' or '")
+            ));
         }
         return match find_main_video(path) {
             Some(video) => {
@@ -433,6 +465,24 @@ fn poison<T>(g: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     g.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether a background helper (menu watcher, liveness probe) may still act
+/// on the session it was started for.
+///
+/// Every helper captures the session generation and the player pointer when
+/// it spawns; it must retire when the session is stopped, replaced or
+/// re-opened (generation changes), when playback has not started, or when
+/// the live player is a different one. Pure so the cancellation contract is
+/// unit-testable without a live libVLC session.
+fn helper_session_alive(
+    gen_now: usize,
+    gen_spawn: usize,
+    started: bool,
+    mp_now: usize,
+    mp_spawn: usize,
+) -> bool {
+    gen_now == gen_spawn && started && mp_now != 0 && mp_now == mp_spawn
+}
+
 pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) {
     // Invalidate every background helper belonging to the outgoing session
     // BEFORE touching the player pointer.
@@ -640,14 +690,38 @@ fn start_playback_inner(
                         resolved.is_disc
                     );
                     if resolved.is_disc && !resume {
-                        // AUTHORED MENU WATCHER:
-                        // On normal disc Open, commercial Blu-rays/UHDs often execute First Play
-                        // which chains directly into Title 1 (Play All: e.g. Fuuka D1 13,546s)
-                        // unless an interactive menu call is dispatched.
-                        // We poll at a tight 20ms cadence for demuxer readiness, dispatch
-                        // navigate_menu immediately, and if First Play masks menu calls
-                        // (menu_call_mask=1, e.g. Patlabor 2 UHD 76s logo chain), seek to the
-                        // end of First Play (0.99) so it triggers its authored JumpTitle 0 into Top Menu.
+                        // AUTHORED MENU WATCHER (normal Open only):
+                        // On normal disc Open, commercial Blu-rays/UHDs run First Play,
+                        // which chains straight into Title 1 (Play All: e.g. Fuuka D1
+                        // 13,546 s) unless a menu call is dispatched.
+                        //
+                        // HOW the menu call is made matters:
+                        //   * Blu-ray: `libvlc_media_player_set_title(menu_index)`
+                        //     (INPUT_SET_TITLE -> bluraySetTitle -> bd_menu_call(-1)).
+                        //     The `libvlc_media_player_navigate_menu()` extension
+                        //     (INPUT_NAV_MENU) is REJECTED by libbluray on every
+                        //     Blu-ray measured — "bluray.c:3494: menu call masked" —
+                        //     and VLC's DEMUX_NAV_MENU handler then falls back to
+                        //     synthesising a BD_VK_POPUP key, which can activate a
+                        //     menu button the user never chose (measured on
+                        //     Mary, Summer Wars and Patlabor 2 UHD).
+                        //   * DVD/ISO: unchanged, INPUT_NAV_MENU (dvdnav_menu_call).
+                        //
+                        // The disc's own first-play object can MASK menu calls
+                        // (libbluray `_try_menu_call` rejects while the running
+                        // movie object sets menu_call_mask). The mask lifts when the
+                        // disc advances, so the request is re-issued on a small,
+                        // bounded schedule and STOPS the moment the authored menu
+                        // appears — re-issuing while already at the menu tears the
+                        // menu page down again (measured: Patlabor 2 UHD oscillated
+                        // 0 <-> 9 under repeated calls).
+                        //
+                        // There is deliberately no seek: seeking into the current
+                        // title is not a menu call. On Mary it lands on the next
+                        // masked intro instead of the menu, and on a disc whose
+                        // first-play playlist is the feature (Summer Wars: 902 play
+                        // items, 256,197,766 ms) it jumps into the middle of the film.
+                        let bluray_tree = is_bluray_tree(&resolved.resolved_path);
                         let app_menu = app.clone();
                         let menu_gen = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
                         let menu_mp = session.media_player;
@@ -660,11 +734,14 @@ fn start_playback_inner(
                                 let state = app_menu.state::<PlayerState>();
                                 let gen_now =
                                     state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                if gen_now != menu_gen || !*poison(&state.started) {
-                                    return;
-                                }
                                 let mp = *poison(&state.media_player);
-                                if mp == 0 || mp != menu_mp {
+                                if !helper_session_alive(
+                                    gen_now,
+                                    menu_gen,
+                                    *poison(&state.started),
+                                    mp,
+                                    menu_mp,
+                                ) {
                                     return;
                                 }
                                 let lib = match loaded_lib(&state) {
@@ -689,7 +766,13 @@ fn start_playback_inner(
                                 Err(_) => return,
                             };
                             let mp = *poison(&state.media_player);
-                            if mp == 0 || mp != menu_mp {
+                            if !helper_session_alive(
+                                state.session_gen.load(std::sync::atomic::Ordering::SeqCst),
+                                menu_gen,
+                                *poison(&state.started),
+                                mp,
+                                menu_mp,
+                            ) {
                                 return;
                             }
 
@@ -699,89 +782,105 @@ fn start_playback_inner(
                                 return;
                             }
 
-                            let nav_menu = {
-                                let lib_clone = lib.clone();
-                                move || unsafe {
-                                    if let Some(navigate_menu) =
-                                        lib_clone.libvlc_media_player_navigate_menu
-                                    {
-                                        navigate_menu(mp as *mut c_void);
-                                    } else {
-                                        let menu_title =
-                                            engine::find_menu_title(&lib_clone, mp).unwrap_or(0);
-                                        (lib_clone.libvlc_media_player_set_title)(
-                                            mp as *mut c_void,
+                            // The authored top menu's title index (0 on Blu-ray: VLC
+                            // synthesises it as the first entry). `set_title` is the
+                            // only request libbluray accepts for it.
+                            let menu_title = unsafe { engine::find_menu_title(&lib, mp) };
+                            let Some(menu_title) = menu_title else {
+                                tracing::info!(
+                                    "[player] menu watcher: disc exposes no authored menu title"
+                                );
+                                return;
+                            };
+
+                            // Bounded budget: 6 requests spaced 1.2 s apart
+                            // (measured: Summer Wars unmasks at ~0.7 s, Patlabor 2 at
+                            // ~2.6 s). Enough to ride out an authored first-play logo
+                            // without polling a disc forever.
+                            const MENU_STARTUP_ATTEMPTS: usize = 6;
+                            const MENU_STARTUP_INTERVAL_MS: u64 = 1200;
+
+                            for attempt in 0..MENU_STARTUP_ATTEMPTS {
+                                if attempt > 0 {
+                                    std::thread::sleep(std::time::Duration::from_millis(
+                                        MENU_STARTUP_INTERVAL_MS,
+                                    ));
+                                }
+                                // Session-scoped cancellation: a replaced, stopped or
+                                // resumed session must never be touched by this helper.
+                                let gen_now =
+                                    state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+                                let mp_now = *poison(&state.media_player);
+                                if !helper_session_alive(
+                                    gen_now,
+                                    menu_gen,
+                                    *poison(&state.started),
+                                    mp_now,
+                                    menu_mp,
+                                ) {
+                                    return;
+                                }
+                                let _mp_guard = match state.media_player_cell.lock() {
+                                    Ok(g) => g,
+                                    Err(_) => return,
+                                };
+                                if unsafe { engine::is_menu_title(&lib, mp_now) } {
+                                    tracing::info!(
+                                        "[player] menu watcher: disc reached authored menu at attempt {attempt}"
+                                    );
+                                    return;
+                                }
+                                if bluray_tree {
+                                    tracing::info!(
+                                        "[player] menu watcher: set_title({menu_title}) (attempt {})",
+                                        attempt + 1
+                                    );
+                                    unsafe {
+                                        (lib.libvlc_media_player_set_title)(
+                                            mp_now as *mut c_void,
+                                            menu_title,
+                                        );
+                                    }
+                                } else if let Some(navigate_menu) =
+                                    lib.libvlc_media_player_navigate_menu
+                                {
+                                    tracing::info!(
+                                        "[player] menu watcher: INPUT_NAV_MENU (attempt {})",
+                                        attempt + 1
+                                    );
+                                    unsafe {
+                                        navigate_menu(mp_now as *mut c_void);
+                                    }
+                                } else {
+                                    tracing::info!(
+                                        "[player] menu watcher: set_title({menu_title}) (attempt {}, no navigate_menu symbol)",
+                                        attempt + 1
+                                    );
+                                    unsafe {
+                                        (lib.libvlc_media_player_set_title)(
+                                            mp_now as *mut c_void,
                                             menu_title,
                                         );
                                     }
                                 }
-                            };
-
-                            tracing::info!(
-                                "[player] menu watcher: dispatching initial INPUT_NAV_MENU"
-                            );
-                            nav_menu();
-
-                            // Check if navigate_menu succeeded within 200ms (10 * 20ms)
-                            let mut menu_reached = false;
-                            for _ in 0..10 {
-                                std::thread::sleep(std::time::Duration::from_millis(20));
-                                let gen_now =
-                                    state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                if gen_now != menu_gen || !*poison(&state.started) {
-                                    return;
-                                }
-                                let mp = *poison(&state.media_player);
-                                if mp == 0 || mp != menu_mp {
-                                    return;
-                                }
-                                if unsafe { engine::is_menu_title(&lib, mp) } {
-                                    menu_reached = true;
-                                    break;
-                                }
                             }
 
-                            if menu_reached {
-                                tracing::info!("[player] menu watcher: disc reached authored menu via navigate_menu");
+                            // Give the last request a moment to land before the
+                            // watcher retires.
+                            std::thread::sleep(std::time::Duration::from_millis(400));
+                            let gen_now =
+                                state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+                            if gen_now != menu_gen || !*poison(&state.started) {
                                 return;
                             }
-
-                            // On discs where First Play masks menu calls (menu_call_mask=1, e.g. Patlabor 2 UHD),
-                            // navigate_menu is rejected by libbluray. If the disc has an authored menu title
-                            // and we are currently in First Play / short intro (<= 300s), seek to the end of
-                            // First Play (0.99) so it finishes and triggers its authored JumpTitle 0 into Top Menu.
-                            let has_menu = unsafe { engine::has_menu_title(&lib, mp) };
-                            let is_fp = unsafe { engine::is_first_play_or_intro(&lib, mp) };
-                            if has_menu && is_fp {
+                            if unsafe { engine::is_menu_title(&lib, menu_mp) } {
                                 tracing::info!(
-                                    "[player] menu watcher: navigate_menu masked in First Play; seeking near end (0.99) to reach menu"
+                                    "[player] menu watcher: disc reached authored menu on the last attempt"
                                 );
-                                unsafe {
-                                    (lib.libvlc_media_player_set_position)(mp as *mut c_void, 0.99);
-                                }
-                            }
-
-                            // Poll up to 15s (75 * 200ms). If introductory logos mask menu calls,
-                            // retry periodically every 2s.
-                            for i in 0..75 {
-                                std::thread::sleep(std::time::Duration::from_millis(200));
-                                let gen_now =
-                                    state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                if gen_now != menu_gen || !*poison(&state.started) {
-                                    return;
-                                }
-                                let mp = *poison(&state.media_player);
-                                if mp == 0 || mp != menu_mp {
-                                    return;
-                                }
-                                if unsafe { engine::is_menu_title(&lib, mp) } {
-                                    tracing::info!("[player] menu watcher: disc reached authored menu at iteration {i}");
-                                    return;
-                                }
-                                if i > 0 && i % 10 == 0 {
-                                    tracing::info!("[player] menu watcher: retrying INPUT_NAV_MENU at iteration {i}");
-                                    nav_menu();
-                                }
+                            } else {
+                                tracing::info!(
+                                    "[player] menu watcher: menu still masked after {MENU_STARTUP_ATTEMPTS} attempts; leaving the disc's own flow alone"
+                                );
                             }
                         });
 
@@ -803,12 +902,15 @@ fn start_playback_inner(
                             let state = app3.state::<PlayerState>();
                             let gen_now =
                                 state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                            if gen_now != spawn_gen || !*poison(&state.started) {
-                                return; // session replaced or closed
-                            }
                             let mp = *poison(&state.media_player);
-                            if mp == 0 || mp != spawn_mp {
-                                return;
+                            if !helper_session_alive(
+                                gen_now,
+                                spawn_gen,
+                                *poison(&state.started),
+                                mp,
+                                spawn_mp,
+                            ) {
+                                return; // session replaced or closed
                             }
                             let lib = match loaded_lib(&state) {
                                 Ok(l) => l,
@@ -817,27 +919,48 @@ fn start_playback_inner(
                             let ms =
                                 unsafe { (lib.libvlc_media_player_get_time)(mp as *mut c_void) };
                             if ms == -1 {
-                                // The disc may be sitting at its authored menu, where
-                                // get_time is -1 (idle, no playback). That is not a
-                                // failure — only report an error when we are NOT at
-                                // the menu.
-                                let at_menu = unsafe { engine::is_menu_title(&lib, mp) };
-                                if at_menu {
-                                    tracing::info!(
-                                        "[player] liveness check: at disc menu, get_time=-1 is expected"
-                                    );
-                                } else {
-                                    // No media progress after 6 s — almost certainly a
-                                    // decryption failure (AACS) or unsupported disc format.
-                                    tracing::error!(
-                                        "[player] liveness check failed: get_time=-1 after 6 s \
-                                         — disc may require AACS decryption keys (libaacs + KEYDB.cfg)"
-                                    );
-                                    let msg = "Playback did not start. \
-                                        This disc may be encrypted (AACS copy protection). \
-                                        Install libaacs and a valid KEYDB.cfg, then try again. \
-                                        If the disc is not encrypted, check that the BDMV folder is readable.";
-                                    let _ = app3.emit("nebulae://player-error", msg);
+                                // get_time is -1 whenever no clock is running. That is
+                                // the NORMAL state for an interactive title — the
+                                // authored menu, First Play and every HDMV intro
+                                // chain — because only plain video titles advance a
+                                // clock. It is NOT evidence of a decryption failure:
+                                // the disc in question (Mary) carries no AACS at all
+                                // (`aacs_detected=0`), yet the old check reported
+                                // "disc may require AACS decryption keys" twice.
+                                // Only a title that VLC has described as a plain video
+                                // title (flags 0, duration > 0) and still has no clock
+                                // is treated as a stalled stream.
+                                let kind = unsafe { engine::current_title_kind(&lib, mp) };
+                                match kind {
+                                    engine::TitleKind::Menu => {
+                                        tracing::info!(
+                                            "[player] liveness check: at disc menu, get_time=-1 is expected"
+                                        );
+                                    }
+                                    engine::TitleKind::Interactive => {
+                                        tracing::info!(
+                                            "[player] liveness check: interactive title (First Play / authored navigation), get_time=-1 is expected"
+                                        );
+                                    }
+                                    engine::TitleKind::Unknown => {
+                                        tracing::info!(
+                                            "[player] liveness check: title not described yet (get_time=-1), not reporting a decryption failure"
+                                        );
+                                    }
+                                    engine::TitleKind::Video => {
+                                        // A plain video title with no clock after 6 s —
+                                        // almost certainly a decryption failure (AACS)
+                                        // or an unsupported disc format.
+                                        tracing::error!(
+                                            "[player] liveness check failed: get_time=-1 after 6 s on a video title \
+                                             — disc may require AACS decryption keys (libaacs + KEYDB.cfg)"
+                                        );
+                                        let msg = "Playback did not start. \
+                                            This disc may be encrypted (AACS copy protection). \
+                                            Install libaacs and a valid KEYDB.cfg, then try again. \
+                                            If the disc is not encrypted, check that the BDMV folder is readable.";
+                                        let _ = app3.emit("nebulae://player-error", msg);
+                                    }
                                 }
                             } else {
                                 tracing::info!(
@@ -1971,9 +2094,31 @@ fn collect_disc_candidates(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// True when the candidate names form a NUMBERED multi-disc set of one
+/// release ("Disc 1"/"Disc 2", "_D1"/"_D2", "Vol 1"/"Vol 2", ...).
+///
+/// This is the only shape in which picking one disc out of several is
+/// safe: the discs are parts of the same title, so disc 1 is the authored
+/// first disc. A collection root (a library folder holding many unrelated
+/// discs) has no disc numbers and therefore does NOT qualify — picking the
+/// alphabetically-first entry there opened an unrelated film (observed:
+/// the UHD collection root resolved to "Fullmetal Alchemist" instead of
+/// the disc the library entry was about).
+fn is_numbered_disc_set(candidates: &[PathBuf]) -> bool {
+    candidates.len() > 1
+        && candidates.iter().all(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            DiscDetector::parse_disc_numbers(name).0.is_some()
+        })
+}
+
 /// Pick the disc root to play from a directory: disc-1 images first, then
 /// other disc-N images, then VIDEO_TS/BDMV roots, then any other image.
 /// Name tie-break keeps multi-disc torrents deterministic.
+///
+/// Returns None when the folder holds SEVERAL unrelated discs: guessing
+/// there plays a different title than the one the user opened, which is
+/// worse than reporting the ambiguity (see `resolve_playback`).
 fn resolve_disc_target(dir: &Path) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     collect_disc_candidates(dir, 0, &mut candidates);
@@ -1998,7 +2143,16 @@ fn resolve_disc_target(dir: &Path) -> Option<PathBuf> {
         }
     };
     candidates.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
-    Some(candidates.remove(0))
+    if candidates.len() == 1 || is_numbered_disc_set(&candidates) {
+        return Some(candidates.remove(0));
+    }
+    tracing::warn!(
+        "[resolve] '{}' holds {} separate discs and is not a numbered disc set; \
+         refusing to guess which one to play",
+        dir.display(),
+        candidates.len()
+    );
+    None
 }
 
 /// Largest video file under a directory (recursive) - the main feature
@@ -2287,6 +2441,119 @@ mod tests {
         let res = resolve_playback("/nonexistent/movie/file.mkv");
         assert!(res.is_err());
         assert!(res.unwrap_err().contains("does not exist"));
+    }
+
+    /// Build a throwaway folder holding `names` as disc roots (each gets a
+    /// BDMV child, which is what `collect_disc_candidates` looks for).
+    fn disc_fixture(tag: &str, names: &[&str]) -> PathBuf {
+        let base = std::env::temp_dir().join(format!(
+            "nebulae-discset-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        for name in names {
+            std::fs::create_dir_all(base.join(name).join("BDMV")).unwrap();
+        }
+        base
+    }
+
+    #[test]
+    fn test_numbered_disc_set_detection() {
+        let numbered = vec![
+            PathBuf::from("/x/Show Disc 1"),
+            PathBuf::from("/x/Show Disc 2"),
+        ];
+        assert!(is_numbered_disc_set(&numbered));
+        // A single candidate is not a "set" (handled separately).
+        assert!(!is_numbered_disc_set(&numbered[..1]));
+        // Unrelated film folders carry no disc number: a collection root.
+        let unrelated = vec![
+            PathBuf::from("/x/Alpha Movie (2001) UHD"),
+            PathBuf::from("/x/Beta Movie (2002) UHD"),
+        ];
+        assert!(!is_numbered_disc_set(&unrelated));
+        // Mixed: one numbered, one not -> not a set.
+        assert!(!is_numbered_disc_set(&[
+            PathBuf::from("/x/Show Disc 1"),
+            PathBuf::from("/x/Bonus Feature"),
+        ]));
+    }
+
+    #[test]
+    fn test_ambiguous_collection_root_never_resolves_to_a_stranger_disc() {
+        // Regression: opening a folder that holds several unrelated discs
+        // picked the alphabetically-first entry, so the library entry for
+        // one film played a different one.
+        let base = disc_fixture(
+            "ambiguous",
+            &["Alpha Movie (2001) UHD", "Beta Movie (2002) UHD"],
+        );
+        assert!(
+            resolve_disc_target(&base).is_none(),
+            "an ambiguous collection root must not resolve to a disc"
+        );
+        let err = resolve_playback(base.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("2 separate discs"), "unexpected error: {err}");
+        assert!(
+            err.contains("Alpha Movie (2001) UHD"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_single_disc_folder_still_resolves() {
+        let base = disc_fixture("single", &["Only Movie (2003) UHD"]);
+        let target = resolve_disc_target(&base).expect("one disc must resolve");
+        assert_eq!(
+            target.file_name().unwrap().to_str().unwrap(),
+            "Only Movie (2003) UHD"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_numbered_multi_disc_set_still_resolves_to_disc_one() {
+        // Legitimate multi-disc handling must survive the ambiguity guard.
+        let base = disc_fixture("numbered", &["Show Disc 2", "Show Disc 1"]);
+        let target = resolve_disc_target(&base).expect("numbered set must resolve");
+        assert_eq!(target.file_name().unwrap().to_str().unwrap(), "Show Disc 1");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_nested_single_disc_folder_still_resolves() {
+        // A release folder whose disc lives one level down (the shape of
+        // the owner's "Movie (year) UHD/DISC" layout) is unambiguous.
+        let base = disc_fixture("nested", &["DISC"]);
+        let target = resolve_disc_target(&base).expect("nested single disc must resolve");
+        assert_eq!(target.file_name().unwrap().to_str().unwrap(), "DISC");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_helper_session_cancellation_contract() {
+        // The live session this helper was spawned for.
+        assert!(helper_session_alive(7, 7, true, 0x1000, 0x1000));
+        // A newer session (stop_session / open bumps the generation).
+        assert!(!helper_session_alive(8, 7, true, 0x1000, 0x1000));
+        // Playback was never marked started, or has been stopped.
+        assert!(!helper_session_alive(7, 7, false, 0x1000, 0x1000));
+        // The player was released (stop_session zeroes the pointer).
+        assert!(!helper_session_alive(7, 7, true, 0, 0x1000));
+        // A different player object replaced ours without a generation
+        // change (defensive: helpers must never touch a stranger player).
+        assert!(!helper_session_alive(7, 7, true, 0x2000, 0x1000));
+    }
+
+    #[test]
+    fn test_is_bluray_tree() {
+        let base = disc_fixture("bluray-tree", &["Disc"]);
+        assert!(is_bluray_tree(base.join("Disc").to_str().unwrap()));
+        assert!(!is_bluray_tree(base.to_str().unwrap()));
+        assert!(!is_bluray_tree("/nonexistent/path"));
     }
 
     #[test]
