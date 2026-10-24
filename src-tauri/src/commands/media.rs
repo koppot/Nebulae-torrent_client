@@ -1643,13 +1643,17 @@ pub fn player_set_title(state: tauri::State<PlayerState>, title: i32) -> Result<
 /// Send a DVD/Blu-ray menu navigation action through libVLC's navigate API.
 ///
 /// libvlc_navigate_mode_t: 0 = activate (Enter on the highlighted item),
-/// 1 = up, 2 = down, 3 = left, 4 = right.
+/// 1 = up, 2 = down, 3 = left, 4 = right, 5 = popup, 6 = root/top menu.
 ///
 /// This is the deterministic menu input path. Mouse clicks on menu buttons
 /// are NOT delivered to dvdnav when the vout is embedded into an external
 /// NSView (reproduced and measured: synthesized clicks never activate;
 /// navigate(activate) works on the first call), so the overlay wires the
 /// keyboard and the on-screen D-pad to this command instead.
+///
+/// Mode 6 (root/top menu) requires the patched libVLC runtime that exports
+/// `libvlc_media_player_navigate_menu`. On stock libVLC builds this mode
+/// will return an error.
 #[tauri::command]
 pub fn player_menu_navigate(state: tauri::State<PlayerState>, mode: i32) -> Result<(), String> {
     // An explicit owner navigation action ends the startup watcher.
@@ -1663,7 +1667,7 @@ pub fn player_menu_navigate(state: tauri::State<PlayerState>, mode: i32) -> Resu
         return Ok(());
     }
     let lib = loaded_lib(&state)?;
-    let mode = mode.clamp(0, 5);
+    let mode = mode.clamp(0, 6);
     tracing::info!("[player] menu_navigate({mode})");
 
     if mode == 0 {
@@ -1680,7 +1684,21 @@ pub fn player_menu_navigate(state: tauri::State<PlayerState>, mode: i32) -> Resu
         }
     }
 
-    unsafe { (lib.libvlc_media_player_navigate)(mp as *mut c_void, mode) };
+    if mode == 6 {
+        // Root/Top Menu (INPUT_NAV_MENU): requires the navigate-menu patch.
+        // Blu-ray: bd_menu_call() -> Top Menu
+        // DVD:     dvdnav_menu_call() -> Title/Root Menu
+        if let Some(navigate_menu) = lib.libvlc_media_player_navigate_menu {
+            unsafe { navigate_menu(mp as *mut c_void) };
+        } else {
+            return Err(
+                "Root menu (mode 6) requires patched libVLC with navigate-menu extension".into(),
+            );
+        }
+    } else {
+        // Standard navigate modes 0-5: activate, up, down, left, right, popup
+        unsafe { (lib.libvlc_media_player_navigate)(mp as *mut c_void, mode) };
+    }
     Ok(())
 }
 
