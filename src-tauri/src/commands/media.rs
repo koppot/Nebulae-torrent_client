@@ -2404,6 +2404,54 @@ mod tests {
             ),
             r"C:\Users\administrator\Downloads\Banner of the Stars III OVA (2005) R2J"
         );
+        // Standalone ISO directly inside a library directory must NOT have its filename popped
+        assert_eq!(
+            release_root_of("/Movies/Suzume (2022).iso"),
+            "/Movies/Suzume (2022).iso"
+        );
+        assert_eq!(
+            release_root_of(r"C:\Downloads\Anime Movie (2021).iso"),
+            r"C:\Downloads\Anime Movie (2021).iso"
+        );
+    }
+
+    #[test]
+    fn test_infer_external_title_auto_match() {
+        let (title, year, matched) =
+            infer_external_title("/media/Suzume (2022) UHD", "Suzume (2022) UHD");
+        assert_eq!(title, "Suzume (2022)");
+        assert_eq!(year, Some(2022));
+        assert!(matched);
+
+        let (title, year, matched) = infer_external_title(
+            "/media/Fuuka.2017.1080p.BluRay.x264",
+            "Fuuka.2017.1080p.BluRay.x264",
+        );
+        assert_eq!(title, "Fuuka (2017)");
+        assert_eq!(year, Some(2017));
+        assert!(matched);
+
+        let (title, year, matched) = infer_external_title(
+            "/media/Mary.and.the.Witch's.Flower.2017.1080p.BluRay.x264-ROVERS.iso",
+            "Mary.and.the.Witch's.Flower.2017.1080p.BluRay.x264-ROVERS.iso",
+        );
+        assert_eq!(title, "Mary and the Witch's Flower (2017)");
+        assert_eq!(year, Some(2017));
+        assert!(matched);
+    }
+
+    #[test]
+    fn test_infer_external_title_no_match() {
+        let (title, year, matched) = infer_external_title("/media/Spirited Away", "Spirited Away");
+        assert_eq!(title, "Spirited Away");
+        assert_eq!(year, None);
+        assert!(!matched);
+
+        let (title, year, matched) =
+            infer_external_title("/media/My_Vacation_Video", "My_Vacation_Video");
+        assert_eq!(title, "My Vacation Video");
+        assert_eq!(year, None);
+        assert!(!matched);
     }
 
     #[test]
@@ -2524,6 +2572,24 @@ pub struct ExternalMedia {
     pub added_ms: i64,
 }
 
+/// A candidate discovered during external media import, prepared for user confirmation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExternalImportCandidate {
+    pub path: String,
+    pub source_name: String,
+    pub kind: String,
+    pub proposed_title: String,
+    pub proposed_year: Option<i32>,
+    pub auto_matched: bool,
+}
+
+/// An item confirmed by the user to be added to the external media library.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExternalCandidateInput {
+    pub path: String,
+    pub title: String,
+}
+
 fn external_media_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     let dir = app
@@ -2641,6 +2707,9 @@ fn release_root_of(path: &str) -> String {
         let last = *parts.last().unwrap();
         // If last segment is a file (e.g. .mkv, .iso, .bdmv), pop it
         if last.contains('.') && !last.ends_with(".disc") {
+            if parts.len() >= 2 && is_library_dir_name(parts[parts.len() - 2]) {
+                break;
+            }
             parts.pop();
             continue;
         }
@@ -2671,47 +2740,282 @@ fn release_root_of(path: &str) -> String {
     }
 }
 
+/// Infer the title and year for external media. Returns (proposed_title, proposed_year, auto_matched).
+pub fn infer_external_title(path: &str, source_name: &str) -> (String, Option<i32>, bool) {
+    let check_year_pattern = |s: &str| -> Option<(String, i32)> {
+        let trimmed = s.trim();
+        let bytes = trimmed.as_bytes();
+        for i in 0..bytes.len() {
+            if (bytes[i] == b'(' || bytes[i] == b'[') && i + 5 < bytes.len() {
+                let close_char = if bytes[i] == b'(' { b')' } else { b']' };
+                if bytes[i + 5] == close_char {
+                    if let Ok(year_str) = std::str::from_utf8(&bytes[i + 1..i + 5]) {
+                        if let Ok(y) = year_str.parse::<i32>() {
+                            if (1900..=2099).contains(&y) {
+                                let title_part = trimmed[..i].trim();
+                                if !title_part.is_empty() {
+                                    return Some((title_part.to_string(), y));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    };
+
+    if let Some((clean_title, y)) = check_year_pattern(source_name) {
+        return (format!("{clean_title} ({y})"), Some(y), true);
+    }
+
+    let segments: Vec<&str> = path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    if segments.len() >= 2 {
+        let parent_name = segments[segments.len() - 2];
+        if let Some((clean_title, y)) = check_year_pattern(parent_name) {
+            return (format!("{clean_title} ({y})"), Some(y), true);
+        }
+    }
+
+    let parsed = crate::utils::media_parser::MediaTitleParser::parse(source_name);
+    if !parsed.clean_title.is_empty() {
+        if let Some(y) = parsed.year {
+            return (
+                format!("{} ({})", parsed.clean_title, y),
+                Some(y as i32),
+                true,
+            );
+        }
+        return (parsed.clean_title, None, false);
+    }
+
+    let clean = source_name.replace(['.', '_'], " ").trim().to_string();
+    (
+        if clean.is_empty() {
+            source_name.to_string()
+        } else {
+            clean
+        },
+        None,
+        false,
+    )
+}
+
+/// Discovers and prepares external media candidates from user-selected paths for review.
+/// Never alters or commits to the store; returns proposed metadata for confirmation.
+#[tauri::command]
+pub fn prepare_external_import(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> Result<Vec<ExternalImportCandidate>, String> {
+    let existing_store = read_external_store(&app);
+    let mut candidates: Vec<ExternalImportCandidate> = Vec::new();
+
+    for raw_path in paths {
+        let p = Path::new(&raw_path);
+        if !p.exists() {
+            continue;
+        }
+
+        if p.is_file() {
+            let release_path = release_root_of(&raw_path);
+            let file_name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&raw_path)
+                .to_string();
+            let kind = classify_external(&raw_path);
+
+            let (proposed_title, proposed_year, auto_matched) =
+                if let Some(existing) = existing_store.iter().find(|m| m.path == release_path) {
+                    let formatted = match existing.year {
+                        Some(y) => format!("{} ({y})", existing.title),
+                        None => existing.title.clone(),
+                    };
+                    (formatted, existing.year, true)
+                } else {
+                    infer_external_title(&release_path, &file_name)
+                };
+
+            candidates.push(ExternalImportCandidate {
+                path: release_path,
+                source_name: file_name,
+                kind,
+                proposed_title,
+                proposed_year,
+                auto_matched,
+            });
+            continue;
+        }
+
+        let is_direct_disc = p.join("BDMV").is_dir()
+            || p.join("bdmv").is_dir()
+            || p.join("VIDEO_TS").is_dir()
+            || p.join("video_ts").is_dir();
+
+        let mut has_disc_subfolders = false;
+        let mut child_releases = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(p) {
+            for entry in entries.flatten() {
+                let cp = entry.path();
+                let cname = entry.file_name().to_string_lossy().to_string();
+                let lower = cname.to_lowercase();
+                let (disc_num, _) = DiscDetector::parse_disc_numbers(&lower);
+                if disc_num.is_some() || lower == "bdmv" || lower == "video_ts" {
+                    has_disc_subfolders = true;
+                }
+                if cp.is_file() {
+                    let ext = cp
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    if ext == "iso" || ext == "img" {
+                        child_releases.push(cp);
+                    }
+                } else if cp.is_dir()
+                    && (cp.join("BDMV").is_dir()
+                        || cp.join("bdmv").is_dir()
+                        || cp.join("VIDEO_TS").is_dir()
+                        || cp.join("video_ts").is_dir())
+                {
+                    child_releases.push(cp);
+                }
+            }
+        }
+
+        if is_direct_disc || has_disc_subfolders || child_releases.is_empty() {
+            let release_path = release_root_of(&raw_path);
+            let folder_name = Path::new(&release_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&raw_path)
+                .to_string();
+            let kind = classify_external(&release_path);
+
+            let (proposed_title, proposed_year, auto_matched) =
+                if let Some(existing) = existing_store.iter().find(|m| m.path == release_path) {
+                    let formatted = match existing.year {
+                        Some(y) => format!("{} ({y})", existing.title),
+                        None => existing.title.clone(),
+                    };
+                    (formatted, existing.year, true)
+                } else {
+                    infer_external_title(&release_path, &folder_name)
+                };
+
+            candidates.push(ExternalImportCandidate {
+                path: release_path,
+                source_name: folder_name,
+                kind,
+                proposed_title,
+                proposed_year,
+                auto_matched,
+            });
+        } else {
+            for child_path in child_releases {
+                let c_str = child_path.to_string_lossy().to_string();
+                let release_path = release_root_of(&c_str);
+                let name = child_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&c_str)
+                    .to_string();
+                let kind = classify_external(&c_str);
+
+                let (proposed_title, proposed_year, auto_matched) = if let Some(existing) =
+                    existing_store.iter().find(|m| m.path == release_path)
+                {
+                    let formatted = match existing.year {
+                        Some(y) => format!("{} ({y})", existing.title),
+                        None => existing.title.clone(),
+                    };
+                    (formatted, existing.year, true)
+                } else {
+                    infer_external_title(&release_path, &name)
+                };
+
+                candidates.push(ExternalImportCandidate {
+                    path: release_path,
+                    source_name: name,
+                    kind,
+                    proposed_title,
+                    proposed_year,
+                    auto_matched,
+                });
+            }
+        }
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    candidates.retain(|c| seen.insert(c.path.clone()));
+
+    Ok(candidates)
+}
+
+/// Atomically commits a batch of confirmed external media entries into the library.
+/// Updates titles for existing paths or appends new records.
+#[tauri::command]
+pub fn add_external_media_batch(
+    app: tauri::AppHandle,
+    entries: Vec<ExternalCandidateInput>,
+) -> Result<usize, String> {
+    if entries.is_empty() {
+        return Ok(0);
+    }
+    let mut items = read_external_store(&app);
+    let mut count = 0;
+
+    for entry in entries {
+        let release_root = release_root_of(&entry.path);
+        let path = release_root;
+        let parsed = crate::utils::media_parser::MediaTitleParser::parse(&entry.title);
+        let title_clean = if !parsed.clean_title.is_empty() {
+            parsed.clean_title
+        } else {
+            entry.title.trim().to_string()
+        };
+        let year = parsed.year.map(|y| y as i32);
+        let kind = classify_external(&entry.path);
+
+        if let Some(existing) = items.iter_mut().find(|m| m.path == path) {
+            existing.title = title_clean;
+            existing.year = year;
+            existing.kind = kind;
+            count += 1;
+        } else {
+            if items
+                .iter()
+                .any(|m| m.title.eq_ignore_ascii_case(&title_clean) && m.year == year)
+            {
+                continue;
+            }
+            items.push(ExternalMedia {
+                path: path.clone(),
+                title: title_clean,
+                year,
+                kind,
+                added_ms: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0),
+            });
+            count += 1;
+        }
+    }
+
+    write_external_store(&app, &items)?;
+    Ok(count)
+}
+
 #[tauri::command]
 pub fn add_external_media(
     app: tauri::AppHandle,
     path: String,
     title: String,
 ) -> Result<(), String> {
-    let release_root = release_root_of(&path);
-    let path = release_root;
-    let mut items = read_external_store(&app);
-    if items.iter().any(|m| m.path == path) {
-        return Ok(());
-    }
-    // Use MediaTitleParser so TMDB metadata (library banner, poster, overview, runtime)
-    // resolves properly for external discs and folders with various naming patterns.
-    let parsed = crate::utils::media_parser::MediaTitleParser::parse(&title);
-    let title_clean = if !parsed.clean_title.is_empty() {
-        parsed.clean_title
-    } else {
-        title.trim().to_string()
-    };
-    let year = parsed.year.map(|y| y as i32);
-    // One poster per movie (owner): the same title can arrive twice -
-    // auto-adopted on play AND added manually - at different folder
-    // levels. Keep the FIRST entry; later duplicates are dropped.
-    if items
-        .iter()
-        .any(|m| m.title.eq_ignore_ascii_case(&title_clean) && m.year == year)
-    {
-        return Ok(());
-    }
-    items.push(ExternalMedia {
-        path: path.clone(),
-        title: title_clean,
-        year,
-        kind: classify_external(&path),
-        added_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0),
-    });
-    write_external_store(&app, &items)
+    add_external_media_batch(app, vec![ExternalCandidateInput { path, title }])?;
+    Ok(())
 }
 
 /// List the collection; entries whose source path no longer exists are

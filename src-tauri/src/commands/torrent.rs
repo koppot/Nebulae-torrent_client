@@ -1652,24 +1652,19 @@ pub async fn select_disc_file() -> Result<Option<String>, String> {
 /// presented NATIVELY on the app's main thread: an osascript-hosted
 /// panel opens beneath the app window (invisible), which read as
 /// "nothing happens".
+/// Dedicated selection for external disc sources (folders and ISO/IMG images).
+/// Supports single and multiple selection.
 #[tauri::command]
-pub async fn select_disc_source(
+pub async fn select_disc_sources(
     app: tauri::AppHandle,
     kind: Option<String>,
-) -> Result<Option<String>, String> {
-    if let Some(ref k) = kind {
-        if k == "folder" {
-            return select_disc_folder().await;
-        } else if k == "file" {
-            return select_disc_file().await;
-        }
-    }
-
+) -> Result<Vec<String>, String> {
     #[cfg(target_os = "macos")]
     {
-        let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        let kind_clone = kind.clone();
         app.run_on_main_thread(move || {
-            let picked = unsafe { present_disc_panel() };
+            let picked = unsafe { present_disc_panels_multi(kind_clone.as_deref()) };
             let _ = tx.send(picked);
         })
         .map_err(|e| format!("main thread unavailable: {e}"))?;
@@ -1679,106 +1674,171 @@ pub async fn select_disc_source(
     #[cfg(target_os = "windows")]
     {
         let _ = &app;
-        // Windows: release folders (BDMV, VIDEO_TS, multi-disc) are the primary
-        // movie structure. Present the folder browser first. If cancelled,
-        // present the ISO file picker.
-        if let Some(picked_folder) = rfd::FileDialog::new()
-            .set_title(
-                "Add Movie - select the release ROOT folder (or cancel to choose an ISO file)",
-            )
-            .pick_folder()
-        {
-            return Ok(Some(picked_folder.to_string_lossy().to_string()));
-        }
-        let picked_file = rfd::FileDialog::new()
-            .set_title("Add Movie - select an ISO disc image")
-            .add_filter("Disc images (*.iso, *.img)", &["iso", "img"])
-            .add_filter("All files", &["*"])
-            .pick_file();
-        Ok(picked_file.map(|p| p.to_string_lossy().to_string()))
+        tokio::task::spawn_blocking(move || {
+            if let Some(ref k) = kind {
+                if k == "folder" {
+                    if let Some(folder) = rfd::FileDialog::new()
+                        .set_title("Add Movie - select release folder")
+                        .pick_folder()
+                    {
+                        return Ok(vec![folder.to_string_lossy().to_string()]);
+                    }
+                    return Ok(Vec::new());
+                } else if k == "file" {
+                    let files = rfd::FileDialog::new()
+                        .set_title("Add Movie - select ISO disc image(s)")
+                        .add_filter("Disc images (*.iso, *.img)", &["iso", "img"])
+                        .add_filter("All files", &["*"])
+                        .pick_files();
+                    return Ok(files
+                        .map(|v| {
+                            v.into_iter()
+                                .map(|p| p.to_string_lossy().to_string())
+                                .collect()
+                        })
+                        .unwrap_or_default());
+                }
+            }
+
+            if let Some(files) = rfd::FileDialog::new()
+                .set_title("Add Movie - select ISO disc image(s) or folder")
+                .pick_files()
+            {
+                return Ok(files
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .collect());
+            }
+            if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                return Ok(vec![folder.to_string_lossy().to_string()]);
+            }
+            Ok(Vec::new())
+        })
+        .await
+        .map_err(|e| format!("picker error: {e}"))?
     }
 
     #[cfg(target_os = "linux")]
     {
         let _ = &app;
-        let out = std::process::Command::new("zenity")
-            .args([
-                "--file-selection",
-                "--directory",
-                "--title",
-                "Add Movie - select the release ROOT folder",
-            ])
-            .output()
-            .map_err(|e| format!("Failed to open picker: {e}"))?;
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !path.is_empty() {
-            return Ok(Some(path));
+        if let Some(ref k) = kind {
+            if k == "folder" {
+                let out = std::process::Command::new("zenity")
+                    .args([
+                        "--file-selection",
+                        "--directory",
+                        "--title",
+                        "Add Movie - select release folder",
+                    ])
+                    .output()
+                    .map_err(|e| format!("Failed to open picker: {e}"))?;
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return Ok(if out.status.success() && !path.is_empty() {
+                    vec![path]
+                } else {
+                    Vec::new()
+                });
+            }
         }
         let out = std::process::Command::new("zenity")
             .args([
                 "--file-selection",
+                "--multiple",
+                "--separator=\n",
                 "--title",
-                "Add Movie - select an ISO disc image",
+                "Add Movie - select disc image(s) or folder",
             ])
             .output()
             .map_err(|e| format!("Failed to open picker: {e}"))?;
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Ok(if out.status.success() && !path.is_empty() {
-            Some(path)
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !text.is_empty() {
+            Ok(text
+                .lines()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect())
         } else {
-            None
-        })
+            Ok(Vec::new())
+        }
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = &app;
-        Ok(None)
+        Ok(Vec::new())
     }
 }
 
+/// One dialog for external playback: accepts a release ROOT folder
+/// (containing all disc folders, like a torrent download) or an ISO
+/// disc image. Backward-compatible wrapper around `select_disc_sources`.
+#[tauri::command]
+pub async fn select_disc_source(
+    app: tauri::AppHandle,
+    kind: Option<String>,
+) -> Result<Option<String>, String> {
+    let sources = select_disc_sources(app, kind).await?;
+    Ok(sources.into_iter().next())
+}
+
 #[cfg(target_os = "macos")]
-unsafe fn present_disc_panel() -> Option<String> {
+unsafe fn present_disc_panels_multi(kind: Option<&str>) -> Vec<String> {
     use objc2::runtime::{AnyClass, AnyObject};
     let cstr_cls = |name: &str| AnyClass::get(std::ffi::CString::new(name).unwrap().as_c_str());
-    let cls = cstr_cls("NSOpenPanel")?;
+    let cls = match cstr_cls("NSOpenPanel") {
+        Some(c) => c,
+        None => return Vec::new(),
+    };
     let panel: *mut AnyObject = objc2::msg_send![cls, openPanel];
     if panel.is_null() {
-        return None;
+        return Vec::new();
     }
     let ns_string = cstr_cls("NSString").unwrap();
     let ns_str = |s: &str| -> *mut AnyObject {
         let c = std::ffi::CString::new(s).unwrap();
         objc2::msg_send![ns_string, stringWithUTF8String: c.as_ptr()]
     };
-    let _: () = objc2::msg_send![panel, setCanChooseFiles: true];
-    let _: () = objc2::msg_send![panel, setCanChooseDirectories: true];
-    let _: () = objc2::msg_send![panel, setAllowsMultipleSelection: false];
+
+    let can_choose_files = kind != Some("folder");
+    let can_choose_dirs = kind != Some("file");
+
+    let _: () = objc2::msg_send![panel, setCanChooseFiles: can_choose_files];
+    let _: () = objc2::msg_send![panel, setCanChooseDirectories: can_choose_dirs];
+    let _: () = objc2::msg_send![panel, setAllowsMultipleSelection: true];
     let _: () = objc2::msg_send![panel, setPrompt: ns_str("Add Movie")];
-    let _: () = objc2::msg_send![panel, setMessage: ns_str(
-        "Select the release ROOT folder that holds ALL of its disc folders (like a torrent download) — or an ISO disc image. Picking a single disc folder plays only that disc."
-    )];
+    let msg = match kind {
+        Some("file") => "Select one or more ISO / IMG disc images.",
+        Some("folder") => {
+            "Select one or more movie folders (holding disc structures like BDMV or VIDEO_TS)."
+        }
+        _ => "Select movie folders or ISO disc images to import into your library.",
+    };
+    let _: () = objc2::msg_send![panel, setMessage: ns_str(msg)];
     let rc: i64 = objc2::msg_send![panel, runModal];
-    // NSModalResponseOK is 1 (the old NSOKButton); 1000 was wrong and
-    // silently discarded every successful selection.
     if rc != 1 {
-        return None; // cancelled
+        return Vec::new(); // cancelled
     }
-    let url: *mut AnyObject = objc2::msg_send![panel, URL];
-    if url.is_null() {
-        return None;
+    let urls: *mut AnyObject = objc2::msg_send![panel, URLs];
+    if urls.is_null() {
+        return Vec::new();
     }
-    let path: *mut AnyObject = objc2::msg_send![url, path];
-    if path.is_null() {
-        return None;
+    let count: usize = objc2::msg_send![urls, count];
+    let mut results = Vec::new();
+    for i in 0..count {
+        let url: *mut AnyObject = objc2::msg_send![urls, objectAtIndex: i];
+        if !url.is_null() {
+            let path: *mut AnyObject = objc2::msg_send![url, path];
+            if !path.is_null() {
+                let cstr: *const std::os::raw::c_char = objc2::msg_send![path, UTF8String];
+                if !cstr.is_null() {
+                    results.push(
+                        std::ffi::CStr::from_ptr(cstr)
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
+                }
+            }
+        }
     }
-    let cstr: *const std::os::raw::c_char = objc2::msg_send![path, UTF8String];
-    if cstr.is_null() {
-        return None;
-    }
-    Some(
-        std::ffi::CStr::from_ptr(cstr)
-            .to_string_lossy()
-            .into_owned(),
-    )
+    results
 }

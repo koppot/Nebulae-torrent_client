@@ -185,9 +185,19 @@ export const SimpleMediaView: React.FC = () => {
   const [organizeDestPath, setOrganizeDestPath] = useState<string>('');
   const [organizeReport, setOrganizeReport] = useState<OrganizeMediaReport | null>(null);
   const [isOrganizing, setIsOrganizing] = useState<boolean>(false);
+  interface ExternalImportCandidateItem {
+    path: string;
+    source_name: string;
+    kind: string;
+    proposed_title: string;
+    proposed_year: number | null;
+    auto_matched: boolean;
+    selected: boolean;
+    title: string;
+  }
   const [externalDiscError, setExternalDiscError] = useState<string | null>(null);
-  const [externalTitlePrompt, setExternalTitlePrompt] = useState<{ path: string; guess: string } | null>(null);
-  const [externalTitleInput, setExternalTitleInput] = useState('');
+  const [externalImportReview, setExternalImportReview] = useState<ExternalImportCandidateItem[] | null>(null);
+  const [isImportingExternal, setIsImportingExternal] = useState<boolean>(false);
   const [feedbackNotice, setFeedbackNotice] = useState<{
     type: 'info' | 'error';
     message: string;
@@ -594,55 +604,77 @@ export const SimpleMediaView: React.FC = () => {
     return h > 0 ? `${h}h ${m}m` : `${m}m`;
   };
 
-  // Play an external/internal optical disc: the user points Nebulae at the
-  // mounted DVD/Blu-ray/UHD volume; the embedded VLC engine plays it with
-  // full menu navigation inside Nebulae's own window.
-  // Import asks for the title when the folder/ISO name doesn't already
-  // carry a "Name (Year)" pattern - metadata needs it (owner).
-  const titleFromName = (p: string): string | null => {
-    // Split on both / and \ to handle macOS/Linux and Windows paths.
-    const name = p.split(/[/\\]/).filter(Boolean).pop() || p;
-    // Check if name has (Year) or [Year] (e.g. "A Few Moments of Cheers (2024) UHD")
-    const m = name.match(/^(.+?)\s*[\(\[](\d{4})[\)\]]/);
-    if (m) {
-      return `${m[1].trim()} (${m[2]})`;
-    }
-    // Also check parent folder if the selected item is a subfolder like BDMV or DISC_1
-    const segments = p.split(/[/\\]/).filter(Boolean);
-    if (segments.length >= 2) {
-      const parentName = segments[segments.length - 2];
-      const pm = parentName.match(/^(.+?)\s*[\(\[](\d{4})[\)\]]/);
-      if (pm) {
-        return `${pm[1].trim()} (${pm[2]})`;
+  // External media import: discovers candidates via prepare_external_import
+  // and presents every candidate for confirmation before anything is added to the library.
+  const startExternalImport = async (paths: string[]) => {
+    if (!paths || paths.length === 0) return;
+    setExternalDiscError(null);
+    try {
+      const candidates = await invoke<
+        Array<{
+          path: string;
+          source_name: string;
+          kind: string;
+          proposed_title: string;
+          proposed_year: number | null;
+          auto_matched: boolean;
+        }>
+      >('prepare_external_import', { paths });
+
+      if (!candidates || candidates.length === 0) {
+        setExternalDiscError('No playable media or disc structures found in the selected location.');
+        return;
       }
-    }
-    return null;
-  };
-  const importExternal = async (p: string) => {
-    const known = titleFromName(p);
-    if (known) {
-      try {
-        await invoke('add_external_media', { path: p, title: known });
-        await refreshExternalMedia();
-      } catch (err: unknown) {
-        setExternalDiscError(errorMessage(err, 'Could not add external media.'));
-      }
-    } else {
-      const name = p.split(/[/\\]/).filter(Boolean).pop() || '';
-      const guess = name.replace(/[._]/g, ' ').replace(/\.[^.]+$/, '').trim();
-      setExternalTitlePrompt({ path: p, guess });
+
+      setExternalImportReview(
+        candidates.map((c) => ({
+          ...c,
+          selected: true,
+          title: c.proposed_title,
+        }))
+      );
+    } catch (err: unknown) {
+      setExternalDiscError(errorMessage(err, 'Could not prepare external media import.'));
     }
   };
-  // The dialog accepts the release ROOT folder (holding all disc folders,
-  // like a torrent download) OR an ISO disc image.
+
+  // Accepts release ROOT folders or ISO disc images; supports single and batch selection.
   const handlePlayExternalDisc = async (kind?: 'folder' | 'file') => {
     setExternalDiscError(null);
     try {
-      const src = await invoke<string | null>('select_disc_source', { kind: kind || null });
-      if (!src) return;
-      await importExternal(src);
+      const paths = await invoke<string[]>('select_disc_sources', { kind: kind || null });
+      if (!paths || paths.length === 0) return;
+      await startExternalImport(paths);
     } catch (err: unknown) {
-      setExternalDiscError(errorMessage(err, 'Could not launch the disc.'));
+      setExternalDiscError(errorMessage(err, 'Could not open media selection.'));
+    }
+  };
+
+  const handleCommitExternalImport = async () => {
+    if (!externalImportReview) return;
+    const toImport = externalImportReview
+      .filter((it) => it.selected && it.title.trim().length > 0)
+      .map((it) => ({
+        path: it.path,
+        title: it.title.trim(),
+      }));
+    if (toImport.length === 0) {
+      setExternalImportReview(null);
+      return;
+    }
+    setIsImportingExternal(true);
+    try {
+      const added = await invoke<number>('add_external_media_batch', { entries: toImport });
+      setExternalImportReview(null);
+      await refreshExternalMedia();
+      setFeedbackNotice({
+        message: `Added ${added} external ${added === 1 ? 'title' : 'titles'} to library.`,
+        type: 'info',
+      });
+    } catch (err: unknown) {
+      setExternalDiscError(errorMessage(err, 'Could not add external media to library.'));
+    } finally {
+      setIsImportingExternal(false);
     }
   };
 
@@ -919,60 +951,150 @@ export const SimpleMediaView: React.FC = () => {
         </div>
       )}
 
-      {/* Import title prompt (owner): asked when the imported folder/ISO
-          name carries no "Name (Year)" pattern, so metadata resolves. */}
-      {externalTitlePrompt && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70">
-          <div className="w-[380px] p-5 rounded-xl bg-[#141414] border border-[#333333] shadow-2xl space-y-3">
-            <h3 className="text-sm font-semibold text-white">Name this title</h3>
-            <p className="text-[11px] text-[#a3a3a3]">
-              The folder name does not contain a movie name and year. Enter it as
-              <span className="text-white"> Name (Year)</span> so metadata is imported correctly.
-            </p>
-            <input
-              autoFocus
-              value={externalTitleInput || externalTitlePrompt.guess}
-              onChange={(e) => setExternalTitleInput(e.target.value)}
-              placeholder="e.g. Fuuka (2017)"
-              className="w-full px-3 py-2 rounded-lg bg-[#1f1f1f] border border-[#333333] text-xs text-white focus:outline-none focus:border-[#e50914]/60"
-              onKeyDown={async (e) => {
-                if (e.key !== 'Enter') return;
-                const title = (externalTitleInput || externalTitlePrompt.guess).trim();
-                const { path } = externalTitlePrompt;
-                setExternalTitlePrompt(null);
-                setExternalTitleInput('');
-                try {
-                  await invoke('add_external_media', { path, title });
-                  await refreshExternalMedia();
-                } catch (err) {
-                  setExternalDiscError(errorMessage(err, 'Could not add external media.'));
-                }
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => { setExternalTitlePrompt(null); setExternalTitleInput(''); }}
-                className="px-3 py-1.5 rounded-lg text-xs text-[#a3a3a3] hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  const title = (externalTitleInput || externalTitlePrompt.guess).trim();
-                  const { path } = externalTitlePrompt;
-                  setExternalTitlePrompt(null);
-                  setExternalTitleInput('');
-                  try {
-                    await invoke('add_external_media', { path, title });
-                    await refreshExternalMedia();
-                  } catch (err) {
-                    setExternalDiscError(errorMessage(err, 'Could not add external media.'));
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-[#e50914] hover:bg-[#e50914]/90 text-xs font-semibold text-white transition"
-              >
-                Add
-              </button>
+      {/* External media import review dialog: EVERY title imported must be confirmed,
+          even when auto-matched. Source media on disk is read-only and never modified. */}
+      {externalImportReview && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm External Media Import"
+            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-[#141414] border border-[#333333] shadow-2xl overflow-hidden"
+          >
+            {/* Modal Header */}
+            <div className="p-5 border-b border-[#262626] space-y-1 bg-[#181818]/80">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <span>Confirm External Media Import</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#262626] border border-[#383838] text-[#a3a3a3] font-normal">
+                    {externalImportReview.length} {externalImportReview.length === 1 ? 'title' : 'titles'}
+                  </span>
+                </h3>
+                <button
+                  onClick={() => setExternalImportReview(null)}
+                  className="text-[#a3a3a3] hover:text-white text-xs px-2 py-1 rounded hover:bg-[#262626] transition"
+                  title="Cancel and close"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="text-[11px] text-[#a3a3a3] leading-relaxed">
+                Review and edit the movie title used for library metadata. Source files and folders on disk remain untouched (read-only reference) and will <span className="text-white font-medium">never be moved or renamed</span>.
+              </p>
+            </div>
+
+            {/* Candidates List */}
+            <div className="p-5 space-y-4 overflow-y-auto max-h-[50vh] divide-y divide-[#262626]">
+              {externalImportReview.map((item, idx) => (
+                <div
+                  key={item.path}
+                  className={`pt-3 first:pt-0 space-y-2.5 transition ${!item.selected ? 'opacity-40' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={item.selected}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setExternalImportReview((prev) =>
+                            prev ? prev.map((it, i) => (i === idx ? { ...it, selected: checked } : it)) : null
+                          );
+                        }}
+                        className="mt-0.5 rounded border-[#404040] bg-[#1f1f1f] text-[#e50914] focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-semibold text-white break-words" title={item.source_name}>
+                            {item.source_name}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#262626] border border-[#383838] text-[#d4d4d4]">
+                            {item.kind}
+                          </span>
+                          {item.auto_matched ? (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-950/60 border border-emerald-800/40 text-emerald-400">
+                              Auto-matched
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-950/60 border border-amber-800/40 text-amber-400">
+                              Review suggested
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-[#737373] font-mono truncate mt-0.5" title={item.path}>
+                          Source: {item.path}
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="pl-6 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#a3a3a3] font-medium">Movie / Library Title:</span>
+                      <span className="text-[10px] text-[#737373]">Used for TMDB poster and movie details</span>
+                    </div>
+                    <input
+                      disabled={!item.selected}
+                      value={item.title}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExternalImportReview((prev) =>
+                          prev ? prev.map((it, i) => (i === idx ? { ...it, title: val } : it)) : null
+                        );
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          await handleCommitExternalImport();
+                        }
+                      }}
+                      placeholder="e.g. Suzume (2022)"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[#1a1a1a] border border-[#333333] text-xs text-white placeholder-[#555] focus:outline-none focus:border-[#e50914] disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-[#262626] bg-[#181818]/90 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {externalImportReview.length > 1 && (
+                  <button
+                    onClick={() => {
+                      const allSelected = externalImportReview.every((it) => it.selected);
+                      setExternalImportReview((prev) =>
+                        prev ? prev.map((it) => ({ ...it, selected: !allSelected })) : null
+                      );
+                    }}
+                    className="text-xs text-[#a3a3a3] hover:text-white transition underline"
+                  >
+                    {externalImportReview.every((it) => it.selected) ? 'Deselect All' : 'Select All'}
+                  </button>
+                )}
+                <span className="text-xs text-[#737373]">
+                  {externalImportReview.filter((it) => it.selected).length} of {externalImportReview.length} selected
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={isImportingExternal}
+                  onClick={() => setExternalImportReview(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-[#a3a3a3] hover:text-white hover:bg-[#262626] transition disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={isImportingExternal || externalImportReview.filter((it) => it.selected).length === 0}
+                  onClick={handleCommitExternalImport}
+                  className="px-4 py-2 rounded-lg bg-[#e50914] hover:bg-[#f40612] disabled:opacity-40 disabled:hover:bg-[#e50914] text-xs font-semibold text-white transition shadow-md flex items-center gap-1.5"
+                >
+                  <span>{isImportingExternal ? 'Adding...' : 'Add to Library'}</span>
+                  {externalImportReview.filter((it) => it.selected).length > 0 && (
+                    <span>({externalImportReview.filter((it) => it.selected).length})</span>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
