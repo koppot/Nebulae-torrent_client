@@ -75,6 +75,8 @@ bluray.c:671: Unable to open clip 00005.m2ts!
 The title list then collapses. This is a **source-media** problem, not an app
 problem: the disc image is 79 GB and incomplete. The complete disc must be
 supplied. No substitution or fabrication is possible or appropriate.
+Section 7 records the follow-up measurement that shows exactly how far the menu
+call gets before this clip is needed.
 
 ## 5. What the watcher does now
 
@@ -89,13 +91,34 @@ supplied. No substitution or fabrication is possible or appropriate.
 * The decision is a pure function, `menu_watch_step(kind, elapsed_ms)`, so the
   contract is unit-testable without libVLC.
 * Session-scoped throughout: every poll re-checks the session generation, the
-  `started` flag and the player pointer, so a stop, a replacement or a Resume
-  retires the watcher immediately.
+  `started` flag, the player pointer and the owner-navigation generation, so a
+  stop, a replacement, a Resume or any owner navigation (Menu, menu navigate,
+  title select/step, chapter, seek) retires the watcher immediately.
 
 There is no `libvlc_media_player_set_position` call site anywhere in the app
 (guarded by a test). The only seek is `player_seek`, the user's own seekbar.
 
-### 5.1 A discarded rule, and why
+### 5.1 Platform matrix for the DVD/ISO menu request
+
+`startup_menu_request(is_bluray, has_navigate_menu)` (pure, tested):
+
+| Disc | Runtime | Request |
+|---|---|---|
+| Blu-ray | any | **none** (observe only) |
+| DVD/ISO | navigate-menu extension present | `INPUT_NAV_MENU` -> `dvdnav_menu_call` |
+| DVD/ISO | extension absent | `set_title(0)` — on DVD, title 0 is the menu domain |
+
+The extension is present only on macOS, where the bundled runtime is the patched
+custom build. Windows stages stock VLC 3.0.21
+(`scripts/bundle-vlc-windows.ps1`) and Linux uses the system libvlc
+(`scripts/bundle-vlc-linux.sh`); neither exports it, so the `set_title` fallback
+is what keeps the DVD menu call working there. Without it the DVD branch was a
+silent no-op on both platforms.
+
+Verified: `dvd://` on a real DVD reaches "DVD Menu" (flags `0x0003`) and
+classifies as `TitleKind::Menu`.
+
+### 5.2 A discarded rule, and why
 
 An earlier revision of the watcher stopped observing as soon as a *plain video
 title* appeared, on the theory that the disc had gone straight to its feature.
@@ -156,5 +179,3 @@ Two things this establishes:
 This is a **source-media defect**, not an application defect. The image is
 79 GB and incomplete. The complete disc must be supplied; no substitution or
 fabrication is possible or appropriate.
-
-## 8. What the watcher does now
