@@ -177,7 +177,7 @@ const MENU_WATCH_BUDGET_MS: u64 = 75_000;
 /// harmless; the budget alone ends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuWatchStep {
-    /// The disc is at its authored menu: done.
+    /// VLC reports the authored-menu title: done observing.
     ReachedMenu,
     /// No authored handover yet: keep observing.
     KeepWatching,
@@ -197,16 +197,57 @@ fn menu_watch_step(kind: engine::TitleKind, elapsed_ms: u64) -> MenuWatchStep {
     MenuWatchStep::KeepWatching
 }
 
+/// Bounded macOS Blu-ray startup requests, using the last non-seek
+/// implementation in source history. The title is resolved from VLC's
+/// authored-menu flag, never hardcoded.
+const BLURAY_MENU_STARTUP_ATTEMPTS: u8 = 6;
+const BLURAY_MENU_STARTUP_INTERVAL_MS: u64 = 1_200;
+const BLURAY_MENU_STARTUP_POLL_MS: u64 = 100;
+const BLURAY_MENU_STARTUP_BUDGET_MS: u64 =
+    (BLURAY_MENU_STARTUP_ATTEMPTS as u64 - 1) * BLURAY_MENU_STARTUP_INTERVAL_MS + 1_500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuStartupAction {
+    Stop,
+    Wait,
+    RequestMenuTitle,
+}
+
+/// Decide whether the isolated Blu-ray startup path may issue another
+/// `set_title(menu_index)` request. A menu-title observation, cancellation,
+/// exhausted attempts, or the total time budget always wins over a request.
+fn menu_startup_action(
+    session_alive: bool,
+    kind: engine::TitleKind,
+    attempts: u8,
+    request_due: bool,
+    elapsed_ms: u64,
+) -> MenuStartupAction {
+    if !session_alive
+        || kind == engine::TitleKind::Menu
+        || elapsed_ms >= BLURAY_MENU_STARTUP_BUDGET_MS
+    {
+        MenuStartupAction::Stop
+    } else if attempts < BLURAY_MENU_STARTUP_ATTEMPTS && request_due {
+        MenuStartupAction::RequestMenuTitle
+    } else {
+        MenuStartupAction::Wait
+    }
+}
+
 /// Which menu request, if any, the startup watcher may issue.
 ///
-/// The watcher's default is to issue NOTHING and observe the disc's own
-/// handover (see [`MenuWatchStep`]). Only DVD/ISO asks, and only once, because
-/// dvdnav has no equivalent authored handover contract and its menu call is the
-/// documented mechanism for those formats.
+/// macOS Blu-ray normal Open uses the historical bounded `set_title` route.
+/// Other Blu-ray platforms remain observe-only. DVD/ISO keeps its existing
+/// one-shot request path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuRequest {
-    /// Observe only.
+    /// Observe only, including Blu-ray on platforms other than macOS.
+    #[cfg(not(target_os = "macos"))]
     None,
+    /// Bounded `libvlc_media_player_set_title(menu_index)` attempts on macOS Blu-ray.
+    #[cfg(target_os = "macos")]
+    BluRaySetTitle,
     /// `libvlc_media_player_navigate_menu()` -> `dvdnav_menu_call()`.
     NavigateMenu,
     /// `libvlc_media_player_set_title(menu_index)`: on DVD the menu lives in
@@ -219,15 +260,22 @@ enum MenuRequest {
 /// Pure selector for the startup menu request. Kept separate from the watcher
 /// so the platform contract is unit-testable.
 ///
-/// Blu-ray NEVER gets a request on any platform: the disc's own first-play
-/// program always hands off to its authored Top Menu unaided (measured), and
-/// asking anyway either gets dropped while `menu_call_mask` is set or races the
-/// disc's own state machine. On Blu-ray the `DEMUX_NAV_MENU` handler additionally
-/// synthesises a `BD_VK_POPUP` key when the call is masked, which can activate a
-/// menu button the user never chose.
+/// Blu-ray's direct startup route is deliberately limited to macOS and uses
+/// `set_title(menu_index)`, not `INPUT_NAV_MENU` (whose Blu-ray handler can
+/// synthesize a popup key when the call is masked). Windows and Linux retain
+/// their existing observe-only Blu-ray behavior.
 fn startup_menu_request(is_bluray: bool, has_navigate_menu: bool) -> MenuRequest {
     if is_bluray {
-        MenuRequest::None
+        #[cfg(target_os = "macos")]
+        {
+            let _ = has_navigate_menu;
+            MenuRequest::BluRaySetTitle
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = has_navigate_menu;
+            MenuRequest::None
+        }
     } else if has_navigate_menu {
         MenuRequest::NavigateMenu
     } else {
@@ -595,6 +643,142 @@ fn note_user_navigation(state: &PlayerState) {
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Make the historical bounded Blu-ray top-menu requests for a normal
+/// macOS Open. Runs only on the startup worker, never the UI/player-poll
+/// thread. The menu title index is resolved from libVLC's title flags.
+fn request_bluray_startup_menu(
+    state: &PlayerState,
+    lib: &engine::VlcLib,
+    session_gen: usize,
+    menu_nav_gen: usize,
+    menu_mp: usize,
+) {
+    let menu_title = {
+        let _mp_guard = match state.media_player_cell.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mp_now = *poison(&state.media_player);
+        let gen_now = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+        let nav_now = state.user_nav_gen.load(std::sync::atomic::Ordering::SeqCst);
+        if !menu_watch_alive(
+            gen_now,
+            session_gen,
+            *poison(&state.started),
+            mp_now,
+            menu_mp,
+            nav_now,
+            menu_nav_gen,
+        ) {
+            tracing::info!("[player] menu startup: request sequence cancelled");
+            return;
+        }
+        unsafe { engine::find_menu_title(lib, mp_now) }
+    };
+    let Some(menu_title) = menu_title else {
+        tracing::info!("[player] menu startup: VLC exposes no authored-menu title");
+        return;
+    };
+
+    tracing::info!(
+        "[player] menu startup: bounded set_title({menu_title}) attempts (normal macOS Open)"
+    );
+    let started = std::time::Instant::now();
+    let mut attempts = 0;
+    let mut last_request_at: Option<std::time::Instant> = None;
+
+    loop {
+        let _mp_guard = match state.media_player_cell.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mp_now = *poison(&state.media_player);
+        let gen_now = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+        let nav_now = state.user_nav_gen.load(std::sync::atomic::Ordering::SeqCst);
+        let alive = menu_watch_alive(
+            gen_now,
+            session_gen,
+            *poison(&state.started),
+            mp_now,
+            menu_mp,
+            nav_now,
+            menu_nav_gen,
+        );
+        if !alive {
+            tracing::info!("[player] menu startup: request sequence cancelled");
+            return;
+        }
+
+        let kind = unsafe { engine::current_title_kind(lib, mp_now) };
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let request_due = attempts == 0
+            || last_request_at
+                .map(|last| last.elapsed().as_millis() as u64 >= BLURAY_MENU_STARTUP_INTERVAL_MS)
+                .unwrap_or(false);
+        match menu_startup_action(alive, kind, attempts, request_due, elapsed_ms) {
+            MenuStartupAction::Stop => {
+                if kind == engine::TitleKind::Menu {
+                    tracing::info!(
+                        "[player] menu startup: VLC reports authored-menu title; stopping requests (not visual verification)"
+                    );
+                } else {
+                    tracing::info!(
+                        "[player] menu startup: stopped after {attempts} request(s), elapsed={elapsed_ms}ms, title={kind:?}"
+                    );
+                }
+                return;
+            }
+            MenuStartupAction::Wait => {
+                drop(_mp_guard);
+                std::thread::sleep(std::time::Duration::from_millis(
+                    BLURAY_MENU_STARTUP_POLL_MS,
+                ));
+            }
+            MenuStartupAction::RequestMenuTitle => {
+                // Recheck the owner-navigation generation immediately before
+                // dispatch. This prevents a queued startup request from
+                // overriding a menu/content action initiated by the user.
+                let gen_now = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+                let nav_now = state.user_nav_gen.load(std::sync::atomic::Ordering::SeqCst);
+                let alive_now = menu_watch_alive(
+                    gen_now,
+                    session_gen,
+                    *poison(&state.started),
+                    mp_now,
+                    menu_mp,
+                    nav_now,
+                    menu_nav_gen,
+                );
+                let kind_now = unsafe { engine::current_title_kind(lib, mp_now) };
+                let elapsed_now = started.elapsed().as_millis() as u64;
+                if menu_startup_action(alive_now, kind_now, attempts, request_due, elapsed_now)
+                    != MenuStartupAction::RequestMenuTitle
+                {
+                    if kind_now == engine::TitleKind::Menu {
+                        tracing::info!(
+                            "[player] menu startup: VLC reports authored-menu title; stopping requests (not visual verification)"
+                        );
+                    } else {
+                        tracing::info!("[player] menu startup: request cancelled before dispatch");
+                    }
+                    return;
+                }
+                tracing::info!(
+                    "[player] menu startup: dispatching set_title({menu_title}), attempt {}/{}",
+                    attempts + 1,
+                    BLURAY_MENU_STARTUP_ATTEMPTS
+                );
+                unsafe {
+                    (lib.libvlc_media_player_set_title)(mp_now as *mut c_void, menu_title);
+                }
+                attempts += 1;
+                last_request_at = Some(std::time::Instant::now());
+                drop(_mp_guard);
+            }
+        }
+    }
+}
+
 pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) {
     // Invalidate every background helper belonging to the outgoing session
     // BEFORE touching the player pointer.
@@ -802,46 +986,19 @@ fn start_playback_inner(
                         resolved.is_disc
                     );
                     if resolved.is_disc && !resume {
-                        // AUTHORED MENU WATCHER (normal Open only):
-                        // On normal disc Open, commercial Blu-rays/UHDs run First Play
-                        // and then hand off to their authored Top Menu themselves.
-                        // This watcher observes that handover; it does not cause it.
+                        // AUTHORED-MENU STARTUP (normal Open only; Resume skips this
+                        // block). macOS Blu-ray uses the bounded, dynamically resolved
+                        // menu-title route below; other Blu-ray platforms remain
+                        // observe-only. DVD/ISO retains its existing one-shot request.
                         //
-                        // WHY it does not dispatch a menu call:
-                        //   * The disc's own first-play object MASKS menu calls.
-                        //     libbluray `_try_menu_call` rejects while the running
-                        //     movie object sets `menu_call_mask`, and
-                        //     `_update_hdmv_uo_mask` recomputes that mask from the
-                        //     currently running object — so the mask clears precisely
-                        //     BECAUSE the disc advanced itself. A request that arrives
-                        //     while the mask is set is dropped; one that lands during the
-                        //     disc's own transition races it.
-                        //   * Measured, Patlabor 2: 8 × `set_title(0)` at 1.5 s spacing
-                        //     were all rejected (`bluray.c:3494: menu call masked`) and
-                        //     the disc stayed on First Play; at 0.6 s and 0.3 s spacing
-                        //     the menu appeared briefly and then the disc oscillated back
-                        //     to First Play. With NO request at all the disc reached its
-                        //     authored menu at 62.0 s and stayed there.
-                        //   * Measured, Summer Wars: authored menu at 6.0 s, no request.
-                        //   * `libvlc_media_player_navigate_menu()` (INPUT_NAV_MENU)
-                        //     is rejected on every Blu-ray measured WHILE FIRST PLAY
-                        //     HOLDS THE MASK, and VLC's DEMUX_NAV_MENU handler then
-                        //     falls back to synthesising a BD_VK_POPUP key, which can
-                        //     activate a menu button the user never chose (measured on
-                        //     Mary, Summer Wars, Patlabor 2). The mask belongs to the
-                        //     first-play object, so the same call is accepted once the
-                        //     disc has moved on: verified on Summer Wars, a menu call
-                        //     during the feature returned to the Top Menu in 0.21 s.
-                        //     That is why the user-facing Menu button
-                        //     (`player_return_to_menu` -> `dispatch_main_menu`) still
-                        //     uses it. For DVD/ISO it is the documented mechanism
-                        //     (dvdnav_menu_call), so it is used there too — once.
-                        //
-                        // There is deliberately no seek: seeking into the current
-                        // title is not a menu call. On Mary it lands on the next
-                        // masked intro instead of the menu, and on a disc whose
-                        // first-play playlist is the feature (Summer Wars: 902 play
-                        // items, 256,197,766 ms) it jumps into the middle of the film.
+                        // Saved probes show that Blu-ray requests can be masked and
+                        // that a denser hardcoded set_title(0) cadence can oscillate.
+                        // The bounded candidate therefore checks the current title and
+                        // session/owner-navigation state before every request. VLC's
+                        // title flag and set_title's void return do not prove that a
+                        // usable menu rendered; owner playback verification is still
+                        // required. This path does not seek, start Play All, or use the
+                        // separate user-facing Menu button path.
                         let bluray_tree = is_bluray_tree(&resolved.resolved_path);
                         let app_menu = app.clone();
                         let menu_gen = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
@@ -903,29 +1060,41 @@ fn start_playback_inner(
                                 return;
                             }
 
-                            // If already at menu (e.g. DVD VMGM or discs starting directly at menu), done.
+                            // Never issue a startup request once VLC reports a
+                            // menu title. This is a title-state guard, not proof
+                            // that a usable menu has rendered.
                             if unsafe { engine::is_menu_title(&lib, mp) } {
-                                tracing::info!("[player] disc already at authored menu");
+                                tracing::info!(
+                                    "[player] menu startup: VLC reports authored-menu title; no request dispatched"
+                                );
                                 return;
                             }
 
-                            // DVD/ISO: dvdnav's own menu call, issued ONCE (a
-                            // second call would toggle back out of the menu) and
-                            // then observed like the Blu-ray path. Blu-ray gets no
-                            // request at all; see `startup_menu_request`.
+                            // macOS Blu-ray: bounded dynamic menu-title requests.
+                            // DVD/ISO keeps its existing one-shot path.
                             //
-                            // The `set_title(menu_index)` fallback is kept here and
-                            // ONLY here. On DVD the menu lives in title 0, so this is
-                            // dvdnav's menu domain rather than a blind title jump —
-                            // and it is the only mechanism available on a runtime
-                            // without the navigate_menu extension (the bundled
-                            // Windows runtime is stock VLC 3.0.21, and Linux uses the
-                            // system libvlc, so neither exports it).
+                            // On DVD the `set_title(menu_index)` fallback below
+                            // targets dvdnav's menu domain (title 0), rather than a
+                            // blind title jump. It remains the DVD-only fallback for
+                            // runtimes without the navigate_menu extension (the
+                            // bundled Windows runtime is stock VLC 3.0.21, and Linux
+                            // uses the system libvlc).
                             match startup_menu_request(
                                 bluray_tree,
                                 lib.libvlc_media_player_navigate_menu.is_some(),
                             ) {
+                                #[cfg(not(target_os = "macos"))]
                                 MenuRequest::None => {}
+                                #[cfg(target_os = "macos")]
+                                MenuRequest::BluRaySetTitle => {
+                                    request_bluray_startup_menu(
+                                        &state,
+                                        &lib,
+                                        menu_gen,
+                                        menu_nav_gen,
+                                        menu_mp,
+                                    );
+                                }
                                 MenuRequest::NavigateMenu => {
                                     let _mp_guard = match state.media_player_cell.lock() {
                                         Ok(g) => g,
@@ -1011,7 +1180,7 @@ fn start_playback_inner(
                                 ) {
                                     MenuWatchStep::ReachedMenu => {
                                         tracing::info!(
-                                            "[player] menu watcher: disc is at its authored menu; observation complete"
+                                            "[player] menu watcher: VLC reports authored-menu title; observation complete (not visual verification)"
                                         );
                                         return;
                                     }
@@ -2899,13 +3068,71 @@ mod tests {
     }
 
     #[test]
-    fn test_startup_menu_request_never_forces_a_bluray_title() {
-        // Blu-ray: observe only, on every platform and every runtime. The disc
-        // reaches its authored menu unaided (Summer Wars 6.0 s, Patlabor 2
-        // 62.0 s), and asking either gets dropped or races the disc's own
-        // state machine (measured: Patlabor 2 oscillated menu <-> First Play).
-        assert_eq!(startup_menu_request(true, true), MenuRequest::None);
-        assert_eq!(startup_menu_request(true, false), MenuRequest::None);
+    fn test_startup_menu_request_is_platform_scoped_for_bluray() {
+        // Patlabor's unaided ~62-second handoff is not the required direct
+        // startup behavior. macOS uses the bounded historical title request;
+        // other platforms retain their existing observe-only behavior.
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                startup_menu_request(true, true),
+                MenuRequest::BluRaySetTitle
+            );
+            assert_eq!(
+                startup_menu_request(true, false),
+                MenuRequest::BluRaySetTitle
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(startup_menu_request(true, true), MenuRequest::None);
+            assert_eq!(startup_menu_request(true, false), MenuRequest::None);
+        }
+    }
+
+    #[test]
+    fn test_bluray_menu_request_stops_on_menu_cancellation_and_bounds() {
+        use engine::TitleKind;
+        assert_eq!(
+            menu_startup_action(true, TitleKind::Interactive, 0, true, 0),
+            MenuStartupAction::RequestMenuTitle
+        );
+        assert_eq!(
+            menu_startup_action(true, TitleKind::Interactive, 1, false, 100),
+            MenuStartupAction::Wait
+        );
+        // Never send another request once VLC reports the menu title.
+        assert_eq!(
+            menu_startup_action(true, TitleKind::Menu, 1, true, 1_200),
+            MenuStartupAction::Stop
+        );
+        // Owner navigation / session replacement cancels before dispatch.
+        assert_eq!(
+            menu_startup_action(false, TitleKind::Interactive, 1, true, 1_200),
+            MenuStartupAction::Stop
+        );
+        // Once six requests are sent, observe briefly but never dispatch a
+        // seventh; the overall deadline then retires the worker.
+        assert_eq!(
+            menu_startup_action(
+                true,
+                TitleKind::Interactive,
+                BLURAY_MENU_STARTUP_ATTEMPTS,
+                true,
+                6_000
+            ),
+            MenuStartupAction::Wait
+        );
+        assert_eq!(
+            menu_startup_action(
+                true,
+                TitleKind::Interactive,
+                0,
+                true,
+                BLURAY_MENU_STARTUP_BUDGET_MS
+            ),
+            MenuStartupAction::Stop
+        );
     }
 
     #[test]
@@ -2920,11 +3147,10 @@ mod tests {
     }
 
     #[test]
-    fn test_menu_watch_observes_and_never_forces() {
+    fn test_menu_watch_observation_is_only_a_title_flag() {
         use engine::TitleKind;
-        // A disc whose first-play object masks menu calls: the watcher keeps
-        // observing and then retires. It must never report the menu as reached
-        // (which is what a void set_title() call used to be mistaken for).
+        // Observation is distinct from the bounded startup request path. A
+        // menu classification is a VLC title flag, not visual verification.
         assert_eq!(
             menu_watch_step(TitleKind::Interactive, 0),
             MenuWatchStep::KeepWatching
@@ -2941,7 +3167,7 @@ mod tests {
             menu_watch_step(TitleKind::Unknown, MENU_WATCH_BUDGET_MS - 1),
             MenuWatchStep::KeepWatching
         );
-        // Only the disc's own authored menu flag ends the watcher as "reached".
+        // Only VLC's authored-menu title flag ends observation.
         assert_eq!(
             menu_watch_step(TitleKind::Menu, 200),
             MenuWatchStep::ReachedMenu
@@ -2979,9 +3205,9 @@ mod tests {
 
     #[test]
     fn test_menu_watch_budget_covers_the_slowest_measured_disc() {
-        // Measured unaided handovers: Summer Wars 6.0 s, Patlabor 2 62.0 s
-        // (62.1 s authored first play). The budget must clear the slowest with
-        // margin, and still be a ceiling the watcher always retires under.
+        // Historical no-intervention observations: Summer Wars ~6.0 s and
+        // Patlabor 2 ~62.0 s. That long Patlabor handoff is not accepted as
+        // direct-to-menu startup; this budget only bounds passive observation.
         const SLOWEST_MEASURED_MS: u64 = 62_061;
         const { assert!(MENU_WATCH_BUDGET_MS > SLOWEST_MEASURED_MS) };
         const { assert!(MENU_WATCH_BUDGET_MS < 300_000) };
