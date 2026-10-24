@@ -15,18 +15,29 @@
 //!
 //! Example: "nav@1.0,title1@2.0,nav@4.0"
 //!
+//! The script `startup` instead replays the app's own bounded startup
+//! algorithm verbatim (`commands/media.rs` menu watcher): a single optional
+//! DVD/ISO menu call, then a bounded OBSERVATION window that waits for the disc
+//! to arrive at its authored menu on its own. It prints the same decision lines
+//! the app logs, so a headless run and an in-app run can be compared directly.
+//!
+//! Example: "startup"
+//!
 //! The timeline printed for every disc shows the current title index, its
 //! name, duration and flags, so we can tell exactly when the disc reaches
 //! its authored menu title (INPUT_TITLE_MENU == 0x01).
 
 use nebulae_torrent_client_lib::player::engine::{
-    current_title_kind, find_menu_title, format_disc_mrl, is_menu_title, VlcLib,
+    current_title_kind, find_menu_title, format_disc_mrl, is_menu_title, TitleKind, VlcLib,
     VlcTitleDescription,
 };
 use std::ffi::{CStr, CString};
 use std::time::{Duration, Instant};
 
 const INPUT_TITLE_MENU: u32 = 0x01;
+
+/// Mirrors `MENU_WATCH_TIMEOUT_MS` in `src-tauri/src/commands/media.rs`.
+const MENU_WATCH_TIMEOUT_MS: u64 = 75_000;
 
 #[derive(Clone, Debug)]
 struct Step {
@@ -112,6 +123,86 @@ fn apply(lib: &VlcLib, mp: *mut std::ffi::c_void, action: &str) {
     }
 }
 
+/// Replays the app's bounded OBSERVATION-only startup algorithm
+/// (`commands/media.rs` menu watcher).
+///
+/// `MENU_PROBE_FORCE=1` switches to the retired forcing algorithm (repeat
+/// `set_title(menu)` every `MENU_PROBE_SETTLE_MS` up to 8 times), which is kept
+/// only so the rejection behaviour can be reproduced from the record.
+struct StartupRunner {
+    attempt: usize,
+    next_action_at: f64,
+    finished: bool,
+    settle_s: f64,
+    force: bool,
+}
+
+impl StartupRunner {
+    fn new(settle_ms: u64, force: bool) -> Self {
+        Self {
+            attempt: 0,
+            next_action_at: 0.0,
+            finished: false,
+            settle_s: settle_ms as f64 / 1000.0,
+            force,
+        }
+    }
+
+    fn tick(&mut self, lib: &VlcLib, mp: *mut std::ffi::c_void, el: f64, at_menu: bool) {
+        if self.finished || el < self.next_action_at {
+            return;
+        }
+        if at_menu {
+            println!(
+                "  [app] menu watcher: disc is at its authored menu; observation complete (after attempt {})",
+                self.attempt
+            );
+            self.finished = true;
+            return;
+        }
+        let _kind = unsafe { current_title_kind(lib, mp as usize) };
+        if !self.force {
+            if el >= MENU_WATCH_TIMEOUT_MS as f64 / 1000.0 {
+                println!(
+                    "  [app] menu watcher: disc had not reached an authored menu within {}s; leaving the disc's own flow alone",
+                    MENU_WATCH_TIMEOUT_MS / 1000
+                );
+                self.finished = true;
+            }
+            // Observation never touches the player: the app's watcher keeps
+            // watching regardless of the current title kind.
+            return;
+        }
+        if _kind == TitleKind::Video && self.attempt > 0 {
+            println!("  [app] menu watcher: disc moved on to a video title; leaving it alone");
+            self.finished = true;
+            return;
+        }
+        if self.attempt >= 8 {
+            println!(
+                "  [app] menu watcher: menu still masked after 8 attempts; leaving the disc's own flow alone"
+            );
+            self.finished = true;
+            return;
+        }
+        let menu_title = unsafe { find_menu_title(lib, mp as usize) }.unwrap_or(0);
+        println!(
+            "  [app] menu watcher: set_title({menu_title}) (attempt {})",
+            self.attempt + 1
+        );
+        unsafe { (lib.libvlc_media_player_set_title)(mp, menu_title) };
+        self.attempt += 1;
+        self.next_action_at = el + self.settle_s;
+    }
+}
+
+fn env_flag(name: &str) -> bool {
+    matches!(
+        std::env::var(name).as_deref(),
+        Ok("1") | Ok("true") | Ok("yes")
+    )
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let script = args.next().unwrap_or_else(|| "nav@1.0".into());
@@ -120,7 +211,19 @@ fn main() {
         eprintln!("usage: menu_probe <action-script> <disc-root>...");
         std::process::exit(2);
     }
-    let steps = parse_script(&script);
+    let startup_mode = script.trim() == "startup";
+    let steps = if startup_mode {
+        Vec::new()
+    } else {
+        parse_script(&script)
+    };
+    let verbose = env_flag("MENU_PROBE_VERBOSE");
+    let hold = env_flag("MENU_PROBE_HOLD");
+    let force = env_flag("MENU_PROBE_FORCE");
+    let settle_ms: u64 = std::env::var("MENU_PROBE_SETTLE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1500);
 
     let lib = VlcLib::load().expect("load bundled libvlc");
     println!("libvlc: {}", lib.version());
@@ -164,7 +267,16 @@ fn main() {
             continue;
         }
 
-        let mrl = CString::new(format_disc_mrl("bluray", disc)).unwrap();
+        // Mirror the app's own scheme selection (engine::open_shared):
+        // a BDMV tree is opened as bluray://, everything else as dvd://.
+        let root = std::path::Path::new(disc);
+        let scheme = if root.join("BDMV").exists() || root.join("bdmv").exists() {
+            "bluray"
+        } else {
+            "dvd"
+        };
+        println!("  scheme: {scheme}://");
+        let mrl = CString::new(format_disc_mrl(scheme, disc)).unwrap();
         let media = unsafe { (lib.libvlc_media_new_location)(inst, mrl.as_ptr()) };
         if media.is_null() {
             eprintln!("  media_new_location failed");
@@ -186,6 +298,12 @@ fn main() {
         let mut done = vec![false; steps.len()];
         let mut reached: Option<f64> = None;
         let mut last: Option<(usize, i64, u32, bool)> = None;
+        let mut runner = StartupRunner::new(settle_ms, force);
+        // Longest unbroken stretch (seconds) the disc reported as being at the
+        // authored menu: distinguishes a genuine menu page from a transient
+        // reading produced while a rejected title change is being undone.
+        let mut menu_since: Option<f64> = None;
+        let mut menu_hold_max = 0.0f64;
 
         while t0.elapsed() < Duration::from_secs(run_secs) {
             std::thread::sleep(Duration::from_millis(100));
@@ -210,13 +328,21 @@ fn main() {
                 curinfo.as_ref().map(|c| c.2).unwrap_or(0xffff),
                 at_menu,
             );
-            if last != Some(state) {
+            if last != Some(state) || verbose {
                 println!("  {line}");
                 last = Some(state);
             }
             if at_menu && reached.is_none() {
                 reached = Some(el);
                 println!("  *** REACHED AUTHORED MENU at t={el:.2}s ***");
+            }
+            match (at_menu, menu_since) {
+                (true, None) => menu_since = Some(el),
+                (false, Some(since)) => {
+                    menu_hold_max = menu_hold_max.max(el - since);
+                    menu_since = None;
+                }
+                _ => {}
             }
 
             for (i, step) in steps.iter().enumerate() {
@@ -226,9 +352,22 @@ fn main() {
                     apply(&lib, mp, &step.action);
                 }
             }
-            if reached.is_some() && el > reached.unwrap() + 1.5 {
+            if startup_mode {
+                runner.tick(&lib, mp, el, at_menu);
+            }
+            if reached.is_some() && !hold && el > reached.unwrap() + 1.5 {
                 break;
             }
+            if startup_mode && runner.finished && !hold && el > 3.0 {
+                break;
+            }
+        }
+
+        if let Some(since) = menu_since {
+            menu_hold_max = menu_hold_max.max(t0.elapsed().as_secs_f64() - since);
+        }
+        if reached.is_some() {
+            println!("  longest unbroken MENU reading: {menu_hold_max:.2}s");
         }
 
         // Final state summary.

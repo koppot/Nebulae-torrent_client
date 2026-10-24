@@ -1,0 +1,2124 @@
+libvlc: 3.0.23 Vetinari
+navigate_menu symbol: present
+
+=== script='none@9999' disc=/Volumes/300TB/UHD/Patlabor 2 the Movie (2002) UHD/PATLABOR2_THE_MOVIE_4K_UHD
+[00000001055b38c0] libbluray demux: First play: 1, Top menu: 1
+HDMV Titles: 8, BD-J Titles: 0, Other: 0
+[00000001055b38c0] libbluray demux: Adding ES 4113 select 1
+[00000001055c7c70] videotoolbox decoder: Using Video Toolbox to decode 'hevc'
+[00000001055b38c0] libbluray demux: Adding ES 4352 select 1
+  t=  0.10 cur=9/10 flags=0x0002      dur=62061      len=0        time=0
+[00000001055c7c70] videotoolbox decoder: Using Video Toolbox to decode 'hevc'
+[00000001055c7c70] videotoolbox decoder: vt cvpx chroma: x420
+[00000001055b38c0] libbluray demux: Reusing ES 4113
+[00000001055b38c0] libbluray demux: Reusing ES 4352
+[00000001055b38c0] libbluray demux: Initializing overlay
+[00000001055b38c0] libbluray demux: Reusing ES 4113
+[00000001055b38c0] libbluray demux error: blurayReleaseVout: subpicture channel exists
+
+[0000007512fa78f0] videotoolbox decoder: Using Video Toolbox to decode 'hevc'
+[00000001055b38c0] libbluray demux: Reusing ES 4352
+[00000001055b38c0] libbluray demux: Adding ES 4768 select 0
+[00000001055b38c0] libbluray demux: Adding ES 4769 select 1
+[0000007512fa78f0] videotoolbox decoder: Using Video Toolbox to decode 'hevc'
+  t= 61.95 cur=0/10 flags=0x0003 MENU dur=600600     len=0        time=0
+  *** REACHED AUTHORED MENU at t=61.95s ***
+[0000007512fa78f0] videotoolbox decoder: vt cvpx chroma: x420
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+  longest unbroken MENU reading: 1.60s
+  FINAL cur=0/10 
+    title 0: dur=600600     flags=0x0003 MENU name="Top Menu"
+    title 1: dur=0          flags=0x0000 name=""
+    title 2: dur=0          flags=0x0000 name=""
+    title 3: dur=0          flags=0x0000 name=""
+    title 4: dur=0          flags=0x0000 name=""
+    title 5: dur=0          flags=0x0000 name=""
+    title 6: dur=0          flags=0x0000 name=""
+    title 7: dur=0          flags=0x0000 name=""
+    title 8: dur=0          flags=0x0000 name=""
+    title 9: dur=62061      flags=0x0002 name="First Play"
+  current title 0: (600600, "Top Menu", 3)
+  current title kind = Menu
+  RESULT: reached authored menu at t=61.95s
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[0000007512fa5cf0] blend blend error: no matching alpha blending routine (chroma: YUVA -> CVPP)
+[0000007512fa5cf0] main blend error: blending YUVA to CVPP failed
+[00000001055b38c0] libbluray demux error: blurayReleaseVout: subpicture channel exists
+
+[00000001055b38c0] libbluray demux: Closing overlays.

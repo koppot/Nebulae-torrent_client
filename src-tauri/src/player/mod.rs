@@ -101,6 +101,12 @@ pub struct PlayerState {
     /// helper can never act on a session that replaced the one it was
     /// started for.
     pub session_gen: AtomicUsize,
+    /// Monotonic owner-navigation generation: bumped whenever the owner drives
+    /// navigation themselves (Menu, title select, chapter step, seek). The
+    /// startup menu watcher captures it at spawn and retires when it changes:
+    /// once the owner has taken control of navigation, the disc's unattended
+    /// startup bookkeeping is over and must stop.
+    pub user_nav_gen: AtomicUsize,
     /// Serializes session open and teardown calls so concurrent open requests
     /// cannot race and create duplicate concurrent playback sessions.
     pub open_lock: tokio::sync::Mutex<()>,
