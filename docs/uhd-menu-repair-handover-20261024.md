@@ -15,20 +15,20 @@ evidence and open questions.
 | repo | `/Users/dev/Documents/GitHub/Nebulae-torrent_client` |
 | remote | `koppot/Nebulae-torrent_client` |
 | branch | `main` (upstream `origin/main`) |
-| HEAD at handover write-up | `e2dec43aca0d02c19d4bc20e06e87d134821bcaf` — "release(macos): publish the reference 0.2.3 build and fix the updater manifest" (2026-10-24 10:01:21 -0400) |
-| evidence commit | **`957a61c12f3b7ae9b27fcf015129246b9f9c387e`** — "docs: hand over the macOS UHD menu-startup investigation" (local only, **not pushed**; one commit ahead of `origin/main`) |
+| HEAD before this handover | `e2dec43aca0d02c19d4bc20e06e87d134821bcaf` — "release(macos): publish the reference 0.2.3 build and fix the updater manifest" (2026-10-24 10:01:21 -0400) |
+| evidence commit | **`1348fc2d3727e2752e70a3d40200203e20c946f6`** — "docs: hand over the macOS UHD menu-startup investigation" (local only, **not pushed**; two commits ahead of `origin/main`) |
 | working tree | **clean** |
 
 ### Modified / untracked files
 
 | path | state | note |
 |---|---|---|
-| `src-tauri/examples/menu_probe.rs` | **added in `957a61c`** | headless Blu-ray menu probe written for this investigation; uses the app's own `player::engine` API and the bundled libVLC. Not part of the shipped app. |
-| `docs/uhd-menu-repair-handover-20261024.md` | **added in `957a61c`** | this document |
-| `docs/uhd-menu-repair-20261024/**` | **added in `957a61c`** | probe scripts, raw outputs, upstream-reference provenance note |
+| `src-tauri/examples/menu_probe.rs` | **added in `1348fc2`** | headless Blu-ray menu probe written for this investigation; uses the app's own `player::engine` API and the bundled libVLC. Not part of the shipped app. |
+| `docs/uhd-menu-repair-handover-20261024.md` | **added in `1348fc2`** | this document |
+| `docs/uhd-menu-repair-20261024/**` | **added in `1348fc2`** | probe scripts, raw outputs, upstream-reference provenance note |
 | `docs/uhd-menu-repair-20261024/upstream-reference/*.{c,h}` | **untracked on purpose** | verbatim GPL/LGPL upstream sources, excluded by a local `.gitignore`; they remain on disk |
 
-**No tracked file was modified by the investigation.** `957a61c` contains only new
+**No tracked file was modified by the investigation.** `1348fc2` contains only new
 files (17 files, 2533 insertions, 0 deletions) — no product code, no resources, no
 manifest, no docs of the shipped app were touched.
 
@@ -382,7 +382,7 @@ hash + source attribution, and only then build/publish a DMG.
 * No `defaults`, no `sudo`, no launch-agent/daemon changes, no macOS security
   (`spctl`/keychain) changes.
 * The only new files are the evidence set (`docs/uhd-menu-repair-20261024/`) and the
-  probe example (`src-tauri/examples/menu_probe.rs`), committed locally as `957a61c`.
+  probe example (`src-tauri/examples/menu_probe.rs`), committed locally as `1348fc2`.
 * `src-tauri/target/` was rebuilt (gitignored).
 * No probe process is running. No mounts are pending (`hdiutil` volumes were detached
   in the earlier arc).
@@ -397,8 +397,8 @@ hash + source attribution, and only then build/publish a DMG.
    `~/Library/Application Support/org.asiandvdclub.nebulae/external_media.json.bak-20261024102154`
    (sha256 `af2ac6e1…3279ef`, byte-identical to the live file). The probe scripts and
    raw outputs were copied into `docs/uhd-menu-repair-20261024/` and are now **committed**
-   in `957a61c`, so they survive a worktree reset.
-2. **Commit `957a61c` is local only.** It is one commit ahead of `origin/main` and was
+   in `1348fc2`, so they survive a worktree reset.
+2. **Commits `1348fc2` and its follow-up are local only.** They are two commits ahead of `origin/main` and were
    deliberately **not pushed** (publishing was out of scope for this handover). Push it
    (or cherry-pick it) before the branch is reset, or the evidence is only reachable
    from this machine.
