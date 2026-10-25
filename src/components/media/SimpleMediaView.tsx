@@ -899,7 +899,7 @@ export const SimpleMediaView: React.FC = () => {
               title={group.clean_title}
             >
               {group.clean_title}
-              {group.year ? <span className="text-[#a3a3a3]"> ({group.year})</span> : null}
+              {group.year ? <span className="text-white font-normal"> ({group.year})</span> : null}
             </h4>
             {variant === 'active' && (
               <>
@@ -1178,7 +1178,7 @@ export const SimpleMediaView: React.FC = () => {
                     >
                       {m.title}
                       {(externalMetaMap[m.path]?.year ?? m.year) ? (
-                        <span className="text-[#a3a3a3]"> ({externalMetaMap[m.path]?.year ?? m.year})</span>
+                        <span className="text-white font-normal"> ({externalMetaMap[m.path]?.year ?? m.year})</span>
                       ) : null}
                     </h4>
 
@@ -1835,7 +1835,7 @@ export const SimpleMediaView: React.FC = () => {
                         <h3 className="text-base font-bold text-white leading-tight">
                           {group.clean_title}
                           {group.year ? (
-                            <span className="text-[#a3a3a3] font-normal"> ({group.year})</span>
+                            <span className="text-white font-normal"> ({group.year})</span>
                           ) : null}
                         </h3>
                         <button
