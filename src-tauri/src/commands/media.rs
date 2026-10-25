@@ -465,6 +465,7 @@ pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
     // waits on the main thread) is still running.
     *poison(&state.started) = false;
     *poison(&state.current_resolved) = None;
+    *poison(&state.fallback_feature) = None;
     let mp_guard = match state.media_player_cell.lock() {
         Ok(g) => g,
         Err(_) => return gen,
@@ -539,14 +540,18 @@ fn start_playback_inner(
         // frontend's seekWhenFeatureStarts branch runs (openInPlayer checks
         // info.is_disc && resume && seekTo to invoke the seek poller).
         let path = Path::new(feature);
-        let title = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Video")
-            .to_string();
+        let title = if let Some(disc) = DiscDetector::inspect(Path::new(file_path)) {
+            disc.title
+        } else {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Video")
+                .to_string()
+        };
         tracing::info!(
-            "player_open: resume using explicit feature '{}' (bypassing disc redirect)",
-            feature
+            "player_open: resume/explicit feature '{}' for '{}' (bypassing disc redirect)",
+            feature,
+            title
         );
         ResolvedPlayback {
             resolved_path: feature.to_string(),
@@ -662,23 +667,22 @@ fn start_playback_inner(
                         resolved.resolved_path,
                         resolved.is_disc
                     );
-                    if resolved.is_disc && !resume {
-                        // AUTHORED MENU WATCHER:
-                        // On normal disc Open, commercial Blu-rays/UHDs often execute First Play
-                        // which chains directly into Title 1 (Play All: e.g. Fuuka D1 13,546s)
-                        // unless an interactive menu call is dispatched.
-                        // We poll at a tight 20ms cadence for demuxer readiness, dispatch
-                        // navigate_menu immediately, and if First Play masks menu calls
-                        // (menu_call_mask=1, e.g. Patlabor 2 UHD 76s logo chain), seek to the
-                        // end of First Play (0.99) so it triggers its authored JumpTitle 0 into Top Menu.
+                    if resolved.is_disc && !resume && explicit_feature.is_none() {
+                        // SINGLE MENU ATTEMPT WITH BOUNDED WAIT & MAIN-FEATURE FALLBACK:
+                        // Attempt to reach the authored menu once. If the menu cannot be reached
+                        // within a bounded wait (demuxer readiness wait + single navigate_menu /
+                        // First Play jump check, <= 3.0s total) or produces a confirmed failure,
+                        // switch to the longest valid playable feature on the disc.
                         let app_menu = app.clone();
                         let menu_gen = state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
                         let menu_mp = session.media_player;
+                        let disc_target_path = resolved.resolved_path.clone();
                         std::thread::spawn(move || {
-                            use tauri::Manager;
-                            let max_wait_attempts = 150; // 150 * 20ms = 3s
+                            use tauri::{Emitter, Manager};
+
+                            // 1. Demuxer readiness check: bounded wait up to 1.5s (75 * 20ms) for title count > 0
                             let mut ready = false;
-                            for _ in 0..max_wait_attempts {
+                            for _ in 0..75 {
                                 std::thread::sleep(std::time::Duration::from_millis(20));
                                 let state = app_menu.state::<PlayerState>();
                                 let gen_now =
@@ -702,9 +706,6 @@ fn start_playback_inner(
                                     break;
                                 }
                             }
-                            if !ready {
-                                return;
-                            }
 
                             let state = app_menu.state::<PlayerState>();
                             let lib = match loaded_lib(&state) {
@@ -716,107 +717,173 @@ fn start_playback_inner(
                                 return;
                             }
 
-                            // If already at menu (e.g. DVD VMGM or discs starting directly at menu), done.
-                            if unsafe { engine::is_menu_title(&lib, mp) } {
-                                tracing::info!("[player] disc already at authored menu");
-                                return;
-                            }
-
-                            let nav_menu = {
-                                let lib_clone = lib.clone();
-                                move || unsafe {
-                                    if let Some(navigate_menu) =
-                                        lib_clone.libvlc_media_player_navigate_menu
-                                    {
-                                        navigate_menu(mp as *mut c_void);
-                                    } else {
-                                        let menu_title =
-                                            engine::find_menu_title(&lib_clone, mp).unwrap_or(0);
-                                        (lib_clone.libvlc_media_player_set_title)(
-                                            mp as *mut c_void,
-                                            menu_title,
-                                        );
-                                    }
-                                }
-                            };
-
-                            tracing::info!(
-                                "[player] menu watcher: dispatching initial INPUT_NAV_MENU"
-                            );
-                            nav_menu();
-
-                            // Check if navigate_menu succeeded within 200ms (10 * 20ms)
                             let mut menu_reached = false;
-                            for _ in 0..10 {
-                                std::thread::sleep(std::time::Duration::from_millis(20));
-                                let gen_now =
-                                    state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                if gen_now != menu_gen || !*poison(&state.started) {
-                                    return;
-                                }
-                                let mp = *poison(&state.media_player);
-                                if mp == 0 || mp != menu_mp {
-                                    return;
-                                }
+                            if ready {
+                                // If already at menu (e.g. DVD VMGM or discs starting directly at menu), done.
                                 if unsafe { engine::is_menu_title(&lib, mp) } {
-                                    menu_reached = true;
-                                    break;
-                                }
-                            }
-
-                            if menu_reached {
-                                tracing::info!("[player] menu watcher: disc reached authored menu via navigate_menu");
-                                return;
-                            }
-
-                            // On discs where First Play masks menu calls (menu_call_mask=1, e.g. Patlabor 2 UHD),
-                            // navigate_menu is rejected by libbluray. If the disc has an authored menu title
-                            // and we are currently in First Play / short intro (<= 300s), seek to the end of
-                            // First Play (0.99) so it finishes and triggers its authored JumpTitle 0 into Top Menu.
-                            let has_menu = unsafe { engine::has_menu_title(&lib, mp) };
-                            let is_fp = unsafe { engine::is_first_play_or_intro(&lib, mp) };
-                            if has_menu && is_fp {
-                                tracing::info!(
-                                    "[player] menu watcher: navigate_menu masked in First Play; seeking near end (0.99) to reach menu"
-                                );
-                                unsafe {
-                                    (lib.libvlc_media_player_set_position)(mp as *mut c_void, 0.99);
-                                }
-                            }
-
-                            // Poll up to 15s (75 * 200ms). If introductory logos mask menu calls,
-                            // retry periodically every 2s.
-                            for i in 0..75 {
-                                std::thread::sleep(std::time::Duration::from_millis(200));
-                                let gen_now =
-                                    state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                if gen_now != menu_gen || !*poison(&state.started) {
+                                    tracing::info!("[player] disc already at authored menu");
                                     return;
                                 }
-                                let mp = *poison(&state.media_player);
-                                if mp == 0 || mp != menu_mp {
-                                    return;
-                                }
-                                if unsafe { engine::is_menu_title(&lib, mp) } {
-                                    tracing::info!("[player] menu watcher: disc reached authored menu at iteration {i}");
-                                    return;
-                                }
-                                if i > 0 && i % 10 == 0 {
-                                    tracing::info!("[player] menu watcher: retrying INPUT_NAV_MENU at iteration {i}");
-                                    nav_menu();
-                                    if let Some(menu_title) =
-                                        unsafe { engine::find_menu_title(&lib, mp) }
-                                    {
-                                        tracing::info!(
-                                            "[player] menu watcher: fallback setting title {menu_title}"
-                                        );
-                                        unsafe {
-                                            (lib.libvlc_media_player_set_title)(
+
+                                let nav_menu = {
+                                    let lib_clone = lib.clone();
+                                    move || unsafe {
+                                        if let Some(navigate_menu) =
+                                            lib_clone.libvlc_media_player_navigate_menu
+                                        {
+                                            navigate_menu(mp as *mut c_void);
+                                        } else {
+                                            let menu_title =
+                                                engine::find_menu_title(&lib_clone, mp)
+                                                    .unwrap_or(0);
+                                            (lib_clone.libvlc_media_player_set_title)(
                                                 mp as *mut c_void,
                                                 menu_title,
                                             );
                                         }
                                     }
+                                };
+
+                                tracing::info!(
+                                    "[player] menu startup: dispatching single INPUT_NAV_MENU attempt"
+                                );
+                                nav_menu();
+
+                                // Check if navigate_menu succeeded within 400ms (20 * 20ms)
+                                for _ in 0..20 {
+                                    std::thread::sleep(std::time::Duration::from_millis(20));
+                                    let gen_now =
+                                        state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+                                    if gen_now != menu_gen || !*poison(&state.started) {
+                                        return;
+                                    }
+                                    let mp = *poison(&state.media_player);
+                                    if mp == 0 || mp != menu_mp {
+                                        return;
+                                    }
+                                    if unsafe { engine::is_menu_title(&lib, mp) } {
+                                        menu_reached = true;
+                                        break;
+                                    }
+                                }
+
+                                if !menu_reached {
+                                    let has_menu = unsafe { engine::has_menu_title(&lib, mp) };
+                                    let is_fp = unsafe { engine::is_first_play_or_intro(&lib, mp) };
+                                    if has_menu && is_fp {
+                                        tracing::info!(
+                                            "[player] menu startup: navigate_menu masked in First Play; seeking near end (0.99) once"
+                                        );
+                                        unsafe {
+                                            (lib.libvlc_media_player_set_position)(
+                                                mp as *mut c_void,
+                                                0.99,
+                                            );
+                                        }
+                                        // Wait up to 1.0s after seek
+                                        for _ in 0..10 {
+                                            std::thread::sleep(std::time::Duration::from_millis(
+                                                100,
+                                            ));
+                                            let gen_now = state
+                                                .session_gen
+                                                .load(std::sync::atomic::Ordering::SeqCst);
+                                            if gen_now != menu_gen || !*poison(&state.started) {
+                                                return;
+                                            }
+                                            let mp = *poison(&state.media_player);
+                                            if mp == 0 || mp != menu_mp {
+                                                return;
+                                            }
+                                            if unsafe { engine::is_menu_title(&lib, mp) } {
+                                                menu_reached = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if menu_reached {
+                                tracing::info!("[player] menu startup: disc reached authored menu within bounded wait");
+                                return;
+                            }
+
+                            // Check session liveness: do not trigger fallback if user stopped/quit playback
+                            let gen_now =
+                                state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
+                            if gen_now != menu_gen || !*poison(&state.started) {
+                                return;
+                            }
+
+                            tracing::warn!(
+                                "[player] menu startup: authored menu could not be reached within bounded wait; switching to main feature"
+                            );
+                            state
+                                .menu_available
+                                .store(false, std::sync::atomic::Ordering::SeqCst);
+
+                            let disc_root = probe_root(&disc_target_path);
+                            match crate::player::bluray_meta::select_longest_playable_feature(
+                                &disc_root,
+                            ) {
+                                Ok(candidate) => {
+                                    tracing::info!(
+                                        "[player] fallback selected main feature: playlist={}, dur={:.1} min, chapters={}, clip={:?}",
+                                        candidate.playlist_file,
+                                        candidate.duration_ms as f64 / 60000.0,
+                                        candidate.chapter_count,
+                                        candidate.primary_clip_path
+                                    );
+
+                                    if let Some(ref clip_path) = candidate.primary_clip_path {
+                                        let _ = stop_session(&app_menu, &state);
+                                        let disc_str = disc_root.to_string_lossy().into_owned();
+                                        match start_playback_inner(
+                                            &app_menu,
+                                            &state,
+                                            &disc_str,
+                                            false,
+                                            Some(clip_path),
+                                        ) {
+                                            Ok(r) => {
+                                                *poison(&state.current_resolved) =
+                                                    Some(r.resolved_path);
+                                                *poison(&state.fallback_feature) =
+                                                    Some(candidate.clone());
+                                                let _ = app_menu.emit(
+                                                    "nebulae://menu-fallback",
+                                                    "Disc menu unavailable. Playing the main feature.",
+                                                );
+                                            }
+                                            Err(e) => {
+                                                tracing::error!(
+                                                    "[player] fallback playback start failed: {e}"
+                                                );
+                                                let _ = app_menu.emit(
+                                                    "nebulae://player-error",
+                                                    format!("Disc menu unavailable and feature playback failed: {e}"),
+                                                );
+                                            }
+                                        }
+                                    } else {
+                                        tracing::error!("[player] feature candidate {} has no valid stream file", candidate.playlist_file);
+                                        let _ = stop_session(&app_menu, &state);
+                                        let _ = app_menu.emit(
+                                            "nebulae://player-error",
+                                            "Disc menu unavailable and no playable stream file could be found for the main feature.",
+                                        );
+                                    }
+                                }
+                                Err(err) => {
+                                    tracing::error!(
+                                        "[player] fallback feature enumeration failed: {err}"
+                                    );
+                                    let _ = stop_session(&app_menu, &state);
+                                    let _ = app_menu.emit(
+                                        "nebulae://player-error",
+                                        format!("Disc menu unavailable and feature selection failed: {err}"),
+                                    );
                                 }
                             }
                         });
@@ -911,6 +978,10 @@ pub async fn player_open(
     tracing::info!("player_open: entry, path='{file_path}' (resume={resume})");
     stop_session(&app, &state);
     *poison(&state.current_path) = Some(file_path.clone());
+    *poison(&state.fallback_feature) = None;
+    state
+        .menu_available
+        .store(true, std::sync::atomic::Ordering::SeqCst);
     // An explicit resume must not sit through the disc's first-play flow
     // (FBI warning → menu chain): resolve the disc's main feature file and
     // open it as a plain file instead. The Menu button can still return to
@@ -1072,6 +1143,13 @@ pub fn player_menu_navigate_menu(state: tauri::State<'_, PlayerState>) -> Result
 
 /// Shared implementation for main-menu dispatch. Both commands delegate here.
 fn dispatch_main_menu(state: &tauri::State<'_, PlayerState>) -> Result<(), String> {
+    if !state
+        .menu_available
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        tracing::warn!("[player] return_to_menu: disc menu is unavailable for this session");
+        return Err("Disc menu unavailable.".into());
+    }
     let (mp, lib) = {
         let _mp_guard = state
             .media_player_cell
@@ -1628,6 +1706,28 @@ pub async fn player_disc_chapters(
     state: tauri::State<'_, PlayerState>,
     duration_ms: i64,
 ) -> Result<Vec<ChapterMark>, String> {
+    if let Some(feat) = poison(&state.fallback_feature).clone() {
+        if !feat.chapters_ms.is_empty() {
+            let matched_dur = feat.duration_ms;
+            tracing::info!(
+                "[player] disc chapters from fallback feature ({}): {} marks (playlist dur {} ms)",
+                feat.playlist_file,
+                feat.chapters_ms.len(),
+                matched_dur
+            );
+            return Ok(feat
+                .chapters_ms
+                .into_iter()
+                .enumerate()
+                .map(|(i, off)| ChapterMark {
+                    offset_ms: off,
+                    duration_ms: matched_dur,
+                    name: format!("Chapter {}", i + 1),
+                })
+                .collect());
+        }
+    }
+
     // VLC's chapter API reports nothing for Blu-ray titles; read the
     // chapter starts straight from the disc's playlists via libbluray.
     let path = poison(&state.current_resolved)

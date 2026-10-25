@@ -188,6 +188,8 @@ export default function PlayerOverlay() {
   const lastSaveRef = useRef(0);
   const dragArmedRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [menuUnavailable, setMenuUnavailable] = useState(false);
+  const [fallbackMessage, setFallbackMessage] = useState<string | null>(null);
   // Latest poll/state mirrors for the unified keyboard handler (it must not
   // re-register on every poll tick).
   const pollRef = useRef(poll);
@@ -212,7 +214,12 @@ export default function PlayerOverlay() {
   }, []);
 
   useEffect(() => {
-    if (!player.open) return;
+    if (!player.open) {
+      setMenuUnavailable(false);
+      setFallbackMessage(null);
+      setChapterMarks([]);
+      return;
+    }
     window.focus();
     setEnded(false);
     setSeeking(null);
@@ -264,6 +271,17 @@ export default function PlayerOverlay() {
       unlisten.then((fn) => fn()).catch(() => {});
     };
   }, [player.open]);
+
+  // Listen for main-feature fallback notifications.
+  useEffect(() => {
+    const unlisten = listen<string>('nebulae://menu-fallback', (event) => {
+      setMenuUnavailable(true);
+      setFallbackMessage(event.payload || 'Disc menu unavailable. Playing the main feature.');
+    });
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
 
   // Track the volume slider once playback is running.
   useEffect(() => {
@@ -516,7 +534,7 @@ export default function PlayerOverlay() {
   // changes (each disc feature has its own chapter layout).
   useEffect(() => {
     if (!player.open) return;
-    if (poll.title === 0) {
+    if (poll.at_menu || (player.isDisc && poll.title === 0 && poll.title_count > 0 && !menuUnavailable)) {
       setChapterMarks([]);
       return;
     }
@@ -537,7 +555,7 @@ export default function PlayerOverlay() {
           { durationMs: Math.round(poll.length_ms) },
         );
         if (!alive) return;
-        if (disc.length > 1) {
+        if (disc.length > 0) {
           setChapterMarks(disc);
           return;
         }
@@ -557,7 +575,7 @@ export default function PlayerOverlay() {
     return () => {
       alive = false;
     };
-  }, [player.open, poll.title, poll.title_count, poll.length_ms]);
+  }, [player.open, player.isDisc, poll.at_menu, poll.title, poll.title_count, poll.length_ms, menuUnavailable]);
 
   // Fullscreen state mirror for the button's icon.
   // On macOS the player uses a manual NSWindow frame resize (not the native
@@ -611,12 +629,13 @@ export default function PlayerOverlay() {
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
   }, [player.open]);
+  const isDiscMenu = poll.at_menu || (player.isDisc && poll.title === 0 && poll.title_count > 0 && !menuUnavailable);
   useEffect(() => {
-    if (popoverOpen || !poll.playing || poll.title === 0 || ended) {
+    if (popoverOpen || !poll.playing || isDiscMenu || ended) {
       setControlsVisible(true);
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     }
-  }, [popoverOpen, poll.playing, poll.title, ended]);
+  }, [popoverOpen, poll.playing, isDiscMenu, ended]);
 
   // Subtitle track list for the current title: fetched as soon as the
   // feature engages so the bar can hide the Subtitles pill entirely when
@@ -1446,6 +1465,17 @@ export default function PlayerOverlay() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Fallback Notification Banner */}
+      {fallbackMessage && (
+        <div
+          className={`absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-[#181818]/90 border border-white/20 text-white px-4 py-2 rounded-lg text-xs shadow-lg pointer-events-none transition-opacity duration-300 ${
+            controlsVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {fallbackMessage}
         </div>
       )}
     </div>

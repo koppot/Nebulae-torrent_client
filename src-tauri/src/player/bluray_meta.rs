@@ -220,14 +220,56 @@ fn lang_name(code: &[c_char]) -> String {
     lang_name_str(&s)
 }
 
+pub fn resolve_disc_root(path: &Path) -> PathBuf {
+    let mut cur = if path.is_file() {
+        path.parent().unwrap_or(path).to_path_buf()
+    } else {
+        path.to_path_buf()
+    };
+    for _ in 0..5 {
+        if cur.join("BDMV").is_dir()
+            || cur.join("bdmv").is_dir()
+            || cur.join("VIDEO_TS").is_dir()
+            || cur.join("video_ts").is_dir()
+        {
+            return cur;
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    path.to_path_buf()
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DiscFeatureCandidate {
+    pub playlist_file: String,
+    pub playlist_path: String,
+    pub duration_ms: i64,
+    pub clips: Vec<String>,
+    pub primary_clip_path: Option<String>,
+    pub missing_clips: Vec<String>,
+    pub is_looping: bool,
+    pub chapter_count: usize,
+    pub chapters_ms: Vec<i64>,
+    pub audio_languages: Vec<String>,
+    pub subtitle_languages: Vec<String>,
+    pub is_uhd: bool,
+}
+
 #[derive(Debug, Clone)]
 struct NativeMplsInfo {
     filename: String,
+    path: PathBuf,
     duration_ms: i64,
     audio: Vec<String>,
     subs: Vec<String>,
     chapters_ms: Vec<i64>,
     is_uhd: bool,
+    clips: Vec<String>,
+    primary_clip_path: Option<String>,
+    missing_clips: Vec<String>,
+    is_looping: bool,
 }
 
 fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
@@ -262,6 +304,21 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
     let mut all_audio: Vec<String> = Vec::new();
     let mut all_subs: Vec<String> = Vec::new();
     let mut is_uhd = is_uhd_header;
+    let mut clips: Vec<String> = Vec::new();
+    let mut clip_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+
+    // Stream directory to check clip existence:
+    let stream_dir = path.parent().and_then(|p| p.parent()).and_then(|bdmv| {
+        if bdmv.join("STREAM").is_dir() {
+            Some(bdmv.join("STREAM"))
+        } else if bdmv.join("stream").is_dir() {
+            Some(bdmv.join("stream"))
+        } else {
+            None
+        }
+    });
+    let mut missing_clips: Vec<String> = Vec::new();
 
     struct PlayItemTiming {
         tin: u64,
@@ -279,6 +336,24 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
         }
         let item_data = &d[pos + 2..pos + 2 + item_len];
         if item_data.len() >= 20 {
+            if let Ok(cname) = std::str::from_utf8(&item_data[0..5]) {
+                let cname = cname.trim().to_string();
+                if !cname.is_empty() {
+                    clips.push(cname.clone());
+                    *clip_counts.entry(cname.clone()).or_insert(0) += 1;
+
+                    if let Some(ref sdir) = stream_dir {
+                        let m2ts_lower = sdir.join(format!("{}.m2ts", cname));
+                        let m2ts_upper = sdir.join(format!("{}.M2TS", cname));
+                        let exists = m2ts_lower.metadata().map(|m| m.len() > 0).unwrap_or(false)
+                            || m2ts_upper.metadata().map(|m| m.len() > 0).unwrap_or(false);
+                        if !exists && !missing_clips.contains(&cname) {
+                            missing_clips.push(cname);
+                        }
+                    }
+                }
+            }
+
             let tin =
                 u32::from_be_bytes([item_data[12], item_data[13], item_data[14], item_data[15]])
                     as u64;
@@ -407,19 +482,46 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
             mp += 14;
         }
     }
+    chapters_ms.sort_unstable();
+    chapters_ms.dedup();
+
+    let max_clip_repeats = clip_counts.values().copied().max().unwrap_or(0);
+    let unique_clips = clip_counts.len();
+    let is_looping = max_clip_repeats >= 3
+        || (nitems >= 4 && unique_clips <= 2)
+        || (nitems >= 5 && (unique_clips as f64 / nitems as f64) < 0.4);
+
+    let primary_clip_path = clips.first().and_then(|cname| {
+        stream_dir.as_ref().and_then(|sdir| {
+            let p1 = sdir.join(format!("{}.m2ts", cname));
+            if p1.is_file() {
+                return Some(p1.to_string_lossy().into_owned());
+            }
+            let p2 = sdir.join(format!("{}.M2TS", cname));
+            if p2.is_file() {
+                return Some(p2.to_string_lossy().into_owned());
+            }
+            None
+        })
+    });
 
     Some(NativeMplsInfo {
         filename: path.file_name()?.to_string_lossy().into_owned(),
+        path: path.to_path_buf(),
         duration_ms,
         audio: all_audio,
         subs: all_subs,
         chapters_ms,
         is_uhd,
+        clips,
+        primary_clip_path,
+        missing_clips,
+        is_looping,
     })
 }
 
 fn parse_disc_playlists(disc_path: &str) -> Vec<NativeMplsInfo> {
-    let root = Path::new(disc_path);
+    let root = resolve_disc_root(Path::new(disc_path));
     let playlist_dir = if root.join("BDMV").join("PLAYLIST").is_dir() {
         root.join("BDMV").join("PLAYLIST")
     } else if root.join("PLAYLIST").is_dir() {
@@ -450,6 +552,179 @@ fn parse_disc_playlists(disc_path: &str) -> Vec<NativeMplsInfo> {
         }
     }
     list
+}
+
+/// Enumerate the disc's playlists and select the longest valid playable feature.
+///
+/// Excludes:
+/// - Playlists referencing missing stream files (.m2ts).
+/// - Looping/repeated menu playlists.
+/// - Unplayable/zero-duration entries.
+///
+/// Ambiguity between near-equal duration candidates is resolved and logged.
+pub fn select_longest_playable_feature(disc_path: &Path) -> Result<DiscFeatureCandidate, String> {
+    let root = resolve_disc_root(disc_path);
+    let playlist_dir = if root.join("BDMV").join("PLAYLIST").is_dir() {
+        root.join("BDMV").join("PLAYLIST")
+    } else if root.join("PLAYLIST").is_dir() {
+        root.join("PLAYLIST")
+    } else {
+        return Err(format!(
+            "No BDMV/PLAYLIST directory found under {}",
+            root.display()
+        ));
+    };
+
+    let entries = std::fs::read_dir(&playlist_dir).map_err(|e| {
+        format!(
+            "Failed to read playlist directory {}: {e}",
+            playlist_dir.display()
+        )
+    })?;
+
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.eq_ignore_ascii_case("mpls"))
+                .unwrap_or(false)
+        })
+        .collect();
+    paths.sort();
+
+    if paths.is_empty() {
+        return Err(format!(
+            "No .mpls playlist files found in {}",
+            playlist_dir.display()
+        ));
+    }
+
+    let mut all_candidates: Vec<NativeMplsInfo> = Vec::new();
+    for p in paths {
+        if let Some(info) = parse_mpls_file(&p) {
+            all_candidates.push(info);
+        }
+    }
+
+    if all_candidates.is_empty() {
+        return Err(format!(
+            "Failed to parse any .mpls playlist in {}",
+            playlist_dir.display()
+        ));
+    }
+
+    tracing::info!(
+        "[player] feature enumeration for {}: discovered {} playlists",
+        root.display(),
+        all_candidates.len()
+    );
+
+    for c in &all_candidates {
+        tracing::info!(
+            "[player] playlist {}: dur={} ms ({:.1} min), items={}, missing={:?}, looping={}, chapters={}",
+            c.filename,
+            c.duration_ms,
+            c.duration_ms as f64 / 60000.0,
+            c.clips.len(),
+            c.missing_clips,
+            c.is_looping,
+            c.chapters_ms.len()
+        );
+    }
+
+    // Filter valid playable candidates: no missing clips, not looping, duration > 0
+    let mut valid_candidates: Vec<NativeMplsInfo> = all_candidates
+        .into_iter()
+        .filter(|c| c.missing_clips.is_empty() && !c.is_looping && c.duration_ms > 0)
+        .collect();
+
+    if valid_candidates.is_empty() {
+        return Err(
+            "No playable features found on disc: all playlists reference missing stream files or looping menus.".to_string()
+        );
+    }
+
+    // Look for feature film candidates (> 15 minutes = 900,000 ms)
+    let features: Vec<&NativeMplsInfo> = valid_candidates
+        .iter()
+        .filter(|c| c.duration_ms >= 900_000)
+        .collect();
+
+    let chosen: &NativeMplsInfo = if !features.is_empty() {
+        let mut sorted_features = features;
+        sorted_features.sort_by_key(|a| std::cmp::Reverse(a.duration_ms));
+
+        let top = sorted_features[0];
+        let competitors: Vec<_> = sorted_features
+            .iter()
+            .skip(1)
+            .filter(|c| (c.duration_ms - top.duration_ms).abs() <= 15_000)
+            .collect();
+
+        if !competitors.is_empty() {
+            tracing::info!(
+                "[player] feature candidate ambiguity detected: top candidate {} ({} ms, {} chaps) has {} competitors within 15s (e.g. {}).",
+                top.filename,
+                top.duration_ms,
+                top.chapters_ms.len(),
+                competitors.len(),
+                competitors[0].filename
+            );
+            let mut all_tied = vec![top];
+            all_tied.extend(competitors);
+            all_tied.sort_by(|a, b| {
+                b.chapters_ms
+                    .len()
+                    .cmp(&a.chapters_ms.len())
+                    .then_with(|| b.audio.len().cmp(&a.audio.len()))
+                    .then_with(|| b.duration_ms.cmp(&a.duration_ms))
+            });
+            let picked = all_tied[0];
+            tracing::info!(
+                "[player] ambiguity resolved: selected {} with {} chapters and {} audio tracks.",
+                picked.filename,
+                picked.chapters_ms.len(),
+                picked.audio.len()
+            );
+            picked
+        } else {
+            tracing::info!(
+                "[player] single clear feature selected: {} (dur {} ms / {:.1} min, {} chapters)",
+                top.filename,
+                top.duration_ms,
+                top.duration_ms as f64 / 60000.0,
+                top.chapters_ms.len()
+            );
+            top
+        }
+    } else {
+        valid_candidates.sort_by_key(|a| std::cmp::Reverse(a.duration_ms));
+        let top = &valid_candidates[0];
+        tracing::info!(
+            "[player] no playlist > 15 min; selected longest valid non-looping candidate: {} (dur {} ms / {:.1} min)",
+            top.filename,
+            top.duration_ms,
+            top.duration_ms as f64 / 60000.0
+        );
+        top
+    };
+
+    Ok(DiscFeatureCandidate {
+        playlist_file: chosen.filename.clone(),
+        playlist_path: chosen.path.to_string_lossy().into_owned(),
+        duration_ms: chosen.duration_ms,
+        clips: chosen.clips.clone(),
+        primary_clip_path: chosen.primary_clip_path.clone(),
+        missing_clips: chosen.missing_clips.clone(),
+        is_looping: chosen.is_looping,
+        chapter_count: chosen.chapters_ms.len(),
+        chapters_ms: chosen.chapters_ms.clone(),
+        audio_languages: chosen.audio.clone(),
+        subtitle_languages: chosen.subs.clone(),
+        is_uhd: chosen.is_uhd,
+    })
 }
 
 /// Audio and subtitle language names for the title whose duration matches
@@ -1184,5 +1459,124 @@ mod tests {
         assert_eq!(parsed.chapters_ms, vec![0, 120_000]);
 
         let _ = std::fs::remove_file(&mpls_path);
+    }
+
+    #[test]
+    fn test_select_longest_playable_feature_mary() {
+        let disc =
+            "/Volumes/300TB/UHD/UHD Mary and a witch's flower/Mary and the Witch's Flower (2017)";
+        if !std::path::Path::new(disc).exists() {
+            println!("Mary disc not mounted, skipping test");
+            return;
+        }
+
+        let candidate = select_longest_playable_feature(std::path::Path::new(disc))
+            .expect("must select longest playable feature for Mary");
+
+        assert_eq!(
+            candidate.playlist_file, "00001.mpls",
+            "Must select 00001.mpls as the main feature"
+        );
+        assert_eq!(
+            candidate.duration_ms, 6_169_371,
+            "Must report 102m 49s duration"
+        );
+        assert_eq!(
+            candidate.chapter_count, 28,
+            "Must detect 28 authored chapters"
+        );
+        assert_eq!(
+            candidate.chapters_ms.len(),
+            28,
+            "Must contain all 28 chapter offsets"
+        );
+        assert_eq!(
+            candidate.chapters_ms[0], 0,
+            "First chapter offset must be 0 ms"
+        );
+        assert_eq!(candidate.clips, vec!["00001"], "Must reference clip 00001");
+        assert!(
+            candidate.missing_clips.is_empty(),
+            "Must have no missing clips"
+        );
+        assert!(!candidate.is_looping, "Must not be classified as looping");
+        assert!(candidate.is_uhd, "Must be classified as UHD");
+        assert!(
+            candidate
+                .primary_clip_path
+                .as_ref()
+                .map(|p| p.ends_with("00001.m2ts"))
+                .unwrap_or(false),
+            "Primary clip path must resolve to 00001.m2ts"
+        );
+    }
+
+    #[test]
+    fn test_select_feature_loop_and_missing_rejection() {
+        let temp_dir = std::env::temp_dir().join("test_disc_feature_select");
+        let bdmv = temp_dir.join("BDMV");
+        let stream_dir = bdmv.join("STREAM");
+        let playlist_dir = bdmv.join("PLAYLIST");
+        let _ = std::fs::create_dir_all(&stream_dir);
+        let _ = std::fs::create_dir_all(&playlist_dir);
+
+        // Dummy stream file for clip 00001 (exists, size 100 bytes)
+        std::fs::write(stream_dir.join("00001.m2ts"), vec![0u8; 100]).unwrap();
+        // Notice: clip 00002 is NOT created (simulating missing stream like 00005.m2ts on Mary)
+
+        // Helper to synthesize a simple MPLS file with given clips and repetition
+        let make_mpls = |clips: &[&str], dur_sec_per_item: u32| -> Vec<u8> {
+            let mut data = Vec::new();
+            data.extend_from_slice(b"MPLS0200");
+            let pl_start: u32 = 40;
+            let mk_start: u32 = 0;
+            data.extend_from_slice(&pl_start.to_be_bytes());
+            data.extend_from_slice(&mk_start.to_be_bytes());
+            data.extend_from_slice(&[0u8; 24]); // pad to 40 bytes
+
+            // Playlist header:
+            data.extend_from_slice(&[0u8; 4]); // length
+            data.extend_from_slice(&[0u8; 2]); // reserved
+            data.extend_from_slice(&(clips.len() as u16).to_be_bytes()); // nitems
+            data.extend_from_slice(&0u16.to_be_bytes()); // nsubpaths
+
+            for clip in clips {
+                let mut item = Vec::new();
+                item.extend_from_slice(clip.as_bytes());
+                item.extend_from_slice(b"M2TS");
+                item.extend_from_slice(&[0u8; 3]);
+                item.extend_from_slice(&0u32.to_be_bytes()); // tin = 0
+                item.extend_from_slice(&(45000u32 * dur_sec_per_item).to_be_bytes()); // tout
+                item.extend_from_slice(&[0u8; 12]);
+                data.extend_from_slice(&(item.len() as u16).to_be_bytes());
+                data.extend_from_slice(&item);
+            }
+            data
+        };
+
+        // 1. Valid feature candidate: 00001.mpls -> clip 00001 (1000s = 16.6 min, valid stream)
+        let pl1 = make_mpls(&["00001"], 1000);
+        std::fs::write(playlist_dir.join("00001.mpls"), &pl1).unwrap();
+
+        // 2. Longer candidate with MISSING clip: 00002.mpls -> clip 00002 (3000s = 50 min, stream missing)
+        let pl2 = make_mpls(&["00002"], 3000);
+        std::fs::write(playlist_dir.join("00002.mpls"), &pl2).unwrap();
+
+        // 3. Even longer LOOPING candidate: 00003.mpls -> 10 repeats of clip 00001 (10 * 500s = 5000s, looping menu)
+        let pl3 = make_mpls(&["00001"; 10], 500);
+        std::fs::write(playlist_dir.join("00003.mpls"), &pl3).unwrap();
+
+        let candidate = select_longest_playable_feature(&temp_dir)
+            .expect("must select the only valid non-looping candidate");
+
+        assert_eq!(
+            candidate.playlist_file, "00001.mpls",
+            "Must reject 00002.mpls (missing stream) and 00003.mpls (looping menu), selecting 00001.mpls"
+        );
+        assert_eq!(candidate.duration_ms, 1_000_000);
+        assert!(!candidate.is_looping);
+        assert!(candidate.missing_clips.is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

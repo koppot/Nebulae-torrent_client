@@ -70,6 +70,12 @@ pub struct PlayerState {
     /// Used by embed_macos to configure ITU-R BT.2100 PQ color space on the
     /// video layer instead of standard sRGB.
     pub is_hdr: std::sync::atomic::AtomicBool,
+    /// Indicates whether the authored disc menu is available for the active session.
+    /// If false (e.g. main-feature fallback triggered), `player_return_to_menu` is disabled
+    /// to prevent calling into broken menu playlists or crashing the demuxer.
+    pub menu_available: std::sync::atomic::AtomicBool,
+    /// Active fallback feature metadata (when playback fell back from disc menu to main feature).
+    pub fallback_feature: Mutex<Option<crate::player::bluray_meta::DiscFeatureCandidate>>,
     /// The loaded libVLC, created on first use.
     pub lib: Mutex<Option<std::sync::Arc<engine::VlcLib>>>,
     /// libvlc_instance_t*
