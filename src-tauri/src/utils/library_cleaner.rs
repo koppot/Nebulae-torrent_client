@@ -596,7 +596,7 @@ impl LibraryCleaner {
     }
 }
 
-fn md5_hash(data: &[u8]) -> u128 {
+pub fn md5_hash(data: &[u8]) -> u128 {
     // Simple fast 128-bit hash for filename caching
     let mut hash: u128 = 0xcbf29ce484222325;
     for &b in data {

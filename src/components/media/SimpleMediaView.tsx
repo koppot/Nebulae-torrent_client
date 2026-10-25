@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTorrentStore } from '../../stores/torrentStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useTrackerStore } from '../../stores/trackerStore';
@@ -210,6 +210,12 @@ export const SimpleMediaView: React.FC = () => {
   }, [feedbackNotice]);
 
   const [externalMedia, setExternalMedia] = useState<{ path: string; title: string; year?: number | null; kind: string }[]>([]);
+  const removedPathsRef = useRef<Set<string>>(new Set());
+  const externalMediaRef = useRef(externalMedia);
+  useEffect(() => {
+    externalMediaRef.current = externalMedia;
+  }, [externalMedia]);
+
   const [extHovered, setExtHovered] = useState<string | null>(null);
   const [extCtx, setExtCtx] = useState<{ x: number; y: number; path: string; title: string } | null>(null);
   const refreshExternalMedia = useCallback(async () => {
@@ -242,16 +248,28 @@ export const SimpleMediaView: React.FC = () => {
   useEffect(() => {
     if (playerOpen) return;
     externalMedia.forEach((m) => {
-      if (m.path in externalPosterMap) return;
+      if (m.path in externalPosterMap || removedPathsRef.current.has(m.path)) return;
       setExternalPosterMap((prev) => ({ ...prev, [m.path]: undefined }));
       invoke<ParsedMediaMetadata>('parse_media_title', { rawTitle: m.title })
-        .then((parsed) =>
-          invoke<FetchTmdbResult>('fetch_tmdb_release', {
+        .then((parsed) => {
+          if (
+            removedPathsRef.current.has(m.path) ||
+            !externalMediaRef.current.some((x) => x.path === m.path)
+          ) {
+            return Promise.reject(new Error('removed'));
+          }
+          return invoke<FetchTmdbResult>('fetch_tmdb_release', {
             title: parsed.clean_title || m.title,
             year: parsed.year ?? m.year ?? undefined,
-          }),
-        )
+          });
+        })
         .then((res) => {
+          if (
+            removedPathsRef.current.has(m.path) ||
+            !externalMediaRef.current.some((x) => x.path === m.path)
+          ) {
+            return;
+          }
           setExternalPosterMap((prev) => ({ ...prev, [m.path]: res?.poster_webp ?? undefined }));
           if (res) {
             setExternalMetaMap((prev) => ({
@@ -264,7 +282,14 @@ export const SimpleMediaView: React.FC = () => {
             }));
           }
         })
-        .catch(() => {
+        .catch((err) => {
+          if (err instanceof Error && err.message === 'removed') return;
+          if (
+            removedPathsRef.current.has(m.path) ||
+            !externalMediaRef.current.some((x) => x.path === m.path)
+          ) {
+            return;
+          }
           setExternalPosterMap((prev) => ({ ...prev, [m.path]: undefined }));
         });
     });
@@ -665,6 +690,9 @@ export const SimpleMediaView: React.FC = () => {
     setIsImportingExternal(true);
     try {
       const added = await invoke<number>('add_external_media_batch', { entries: toImport });
+      toImport.forEach((it) => {
+        removedPathsRef.current.delete(it.path);
+      });
       setExternalImportReview(null);
       await refreshExternalMedia();
       setFeedbackNotice({
@@ -1585,15 +1613,61 @@ export const SimpleMediaView: React.FC = () => {
                   <button
                     className={act}
                     onClick={async () => {
+                      const removedPath = extCtx.path;
+                      const removedTitle = extCtx.title;
                       setExtCtx(null);
                       try {
-                        await invoke('remove_external_media', { path: extCtx.path });
+                        removedPathsRef.current.add(removedPath);
+                        await invoke('remove_external_media', { path: removedPath });
+
+                        // 1. Purge persisted resume positions for this item
+                        const keysToRemove: string[] = [];
+                        for (let i = 0; i < localStorage.length; i++) {
+                          const k = localStorage.key(i);
+                          if (k && k.startsWith('nebulae_resume_pos:')) {
+                            const sub = k.slice('nebulae_resume_pos:'.length);
+                            if (
+                              sub === removedPath ||
+                              sub.startsWith(removedPath + '/') ||
+                              sub.startsWith(removedPath + '\\')
+                            ) {
+                              keysToRemove.push(k);
+                            }
+                          }
+                        }
+                        keysToRemove.forEach((k) => {
+                          try {
+                            localStorage.removeItem(k);
+                          } catch {
+                            /* best-effort */
+                          }
+                        });
+
+                        // 2. Purge in-memory state and caches
+                        setExternalPosterMap((prev) => {
+                          const next = { ...prev };
+                          delete next[removedPath];
+                          return next;
+                        });
+                        setExternalMetaMap((prev) => {
+                          const next = { ...prev };
+                          delete next[removedPath];
+                          return next;
+                        });
+                        setDiscSetMap((prev) => {
+                          const next = { ...prev };
+                          delete next[removedPath];
+                          return next;
+                        });
+                        setExternalMedia((prev) => prev.filter((m) => m.path !== removedPath));
+
                         void refreshExternalMedia();
                         setFeedbackNotice({
                           type: 'info',
-                          message: `Removed from library: ${extCtx.title}`,
+                          message: `Removed from library: ${removedTitle}`,
                         });
                       } catch (err) {
+                        removedPathsRef.current.delete(removedPath);
                         setFeedbackNotice({
                           type: 'error',
                           message: errorMessage(err, 'Could not remove external media.'),

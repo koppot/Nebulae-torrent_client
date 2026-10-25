@@ -2182,6 +2182,10 @@ pub async fn fetch_tmdb_release(
     title: String,
     year: Option<i32>,
 ) -> Result<Option<crate::utils::tmdb::TmdbMatch>, String> {
+    if is_title_recently_removed(&title) {
+        tracing::info!("[tmdb] fetch_tmdb_release: title {title:?} is recently removed — skipping");
+        return Ok(None);
+    }
     // Clone before the closure so we can still log after spawn_blocking consumes `title`.
     let title_log = title.clone();
     let result = tokio::task::spawn_blocking(
@@ -2557,6 +2561,305 @@ mod tests {
         let status = get_disc_player_status().expect("get_disc_player_status failed");
         assert!(!status.player_name.is_empty());
         assert!(!status.player_type.is_empty());
+    }
+
+    #[test]
+    fn test_remove_external_media_cleans_metadata_and_artwork() {
+        let temp_dir = std::env::temp_dir().join(format!("neb_rem_test_{}", std::process::id()));
+        let store_file = temp_dir.join("external_media.json");
+        let db_file = temp_dir.join("test.db");
+        let cache_dir = temp_dir.join("cache");
+        let thumbs_dir = temp_dir.join("thumbnails");
+        let source_dir = temp_dir.join("source");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::create_dir_all(&thumbs_dir).unwrap();
+        std::fs::create_dir_all(&source_dir).unwrap();
+
+        // 1. Source media on disk (must remain strictly untouched)
+        let media_file = source_dir.join("Mary.and.the.Witch's.Flower.2017.iso");
+        std::fs::write(&media_file, b"authentic ISO payload").unwrap();
+
+        // 2. Database setup with TMDB settings
+        let db = crate::db::Database::new(&db_file).unwrap();
+        let art_file = thumbs_dir.join("mary_poster.webp");
+        std::fs::write(&art_file, b"webp artwork data").unwrap();
+
+        let title_clean = "Mary and the Witch's Flower";
+        let cache_key = format!("tmdb_poster:v3:{}", title_clean.to_lowercase());
+        db.set_setting(&cache_key, &art_file.display().to_string())
+            .unwrap();
+        db.set_setting(
+            &format!("{cache_key}:overview"),
+            "Mary discovers a magical flower.",
+        )
+        .unwrap();
+        db.set_setting(&format!("{cache_key}:year"), "2017")
+            .unwrap();
+
+        // 3. Store file setup
+        let initial_items = vec![ExternalMedia {
+            path: media_file.to_string_lossy().to_string(),
+            title: title_clean.to_string(),
+            year: Some(2017),
+            kind: "ISO".to_string(),
+            added_ms: 1000,
+        }];
+        std::fs::write(&store_file, serde_json::to_vec(&initial_items).unwrap()).unwrap();
+
+        // 4. Execute removal
+        let removed = remove_external_media_core(
+            &store_file,
+            Some(&db),
+            Some(&cache_dir),
+            Some(&thumbs_dir),
+            &[],
+            &media_file.to_string_lossy(),
+        )
+        .expect("removal failed");
+
+        assert_eq!(removed, 1);
+
+        // 5. Verify store is updated
+        let store_after: Vec<ExternalMedia> =
+            serde_json::from_slice(&std::fs::read(&store_file).unwrap()).unwrap();
+        assert!(store_after.is_empty());
+
+        // 6. Verify DB settings were cleaned
+        assert_eq!(db.get_setting(&cache_key).unwrap(), None);
+        assert_eq!(
+            db.get_setting(&format!("{cache_key}:overview")).unwrap(),
+            None
+        );
+        assert_eq!(db.get_setting(&format!("{cache_key}:year")).unwrap(), None);
+
+        // 7. Verify unshared cached artwork was deleted from disk
+        assert!(!art_file.exists());
+
+        // 8. Verify source media file was NOT deleted or altered
+        assert!(media_file.exists());
+        assert_eq!(
+            std::fs::read(&media_file).unwrap(),
+            b"authentic ISO payload"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_remove_external_media_preserves_shared_metadata() {
+        let temp_dir = std::env::temp_dir().join(format!("neb_shared_test_{}", std::process::id()));
+        let store_file = temp_dir.join("external_media.json");
+        let db_file = temp_dir.join("test.db");
+        let cache_dir = temp_dir.join("cache");
+        let thumbs_dir = temp_dir.join("thumbnails");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::create_dir_all(&thumbs_dir).unwrap();
+
+        let db = crate::db::Database::new(&db_file).unwrap();
+        let art_file = thumbs_dir.join("fuuka_shared_poster.webp");
+        std::fs::write(&art_file, b"webp artwork").unwrap();
+
+        let title_shared = "Fuuka";
+        let cache_key = format!("tmdb_poster:v3:{}", title_shared.to_lowercase());
+        db.set_setting(&cache_key, &art_file.display().to_string())
+            .unwrap();
+
+        // Two items share the same title (e.g. multi-disc release or duplicate editions)
+        let initial_items = vec![
+            ExternalMedia {
+                path: "/media/Fuuka_Disc1".to_string(),
+                title: title_shared.to_string(),
+                year: Some(2017),
+                kind: "Blu-ray".to_string(),
+                added_ms: 1000,
+            },
+            ExternalMedia {
+                path: "/media/Fuuka_Disc2".to_string(),
+                title: title_shared.to_string(),
+                year: Some(2017),
+                kind: "Blu-ray".to_string(),
+                added_ms: 1001,
+            },
+        ];
+        std::fs::write(&store_file, serde_json::to_vec(&initial_items).unwrap()).unwrap();
+
+        // Remove Disc 1 while Disc 2 remains
+        let removed = remove_external_media_core(
+            &store_file,
+            Some(&db),
+            Some(&cache_dir),
+            Some(&thumbs_dir),
+            &[],
+            "/media/Fuuka_Disc1",
+        )
+        .expect("removal of Disc 1 failed");
+
+        assert_eq!(removed, 1);
+
+        // Store now holds only Disc 2
+        let store_after: Vec<ExternalMedia> =
+            serde_json::from_slice(&std::fs::read(&store_file).unwrap()).unwrap();
+        assert_eq!(store_after.len(), 1);
+        assert_eq!(store_after[0].path, "/media/Fuuka_Disc2");
+
+        // DB setting and artwork are PRESERVED because Disc 2 shares them
+        assert_eq!(
+            db.get_setting(&cache_key).unwrap().as_deref(),
+            Some(art_file.to_str().unwrap())
+        );
+        assert!(art_file.exists());
+
+        // Now remove Disc 2: with no remaining item, metadata and artwork are cleaned up
+        let removed2 = remove_external_media_core(
+            &store_file,
+            Some(&db),
+            Some(&cache_dir),
+            Some(&thumbs_dir),
+            &[],
+            "/media/Fuuka_Disc2",
+        )
+        .expect("removal of Disc 2 failed");
+
+        assert_eq!(removed2, 1);
+        assert_eq!(db.get_setting(&cache_key).unwrap(), None);
+        assert!(!art_file.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_remove_external_media_preserves_shared_torrent_metadata() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("neb_torrent_shared_{}", std::process::id()));
+        let store_file = temp_dir.join("external_media.json");
+        let db_file = temp_dir.join("test.db");
+        let cache_dir = temp_dir.join("cache");
+        let thumbs_dir = temp_dir.join("thumbnails");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::create_dir_all(&thumbs_dir).unwrap();
+
+        let db = crate::db::Database::new(&db_file).unwrap();
+        let art_file = thumbs_dir.join("fma_poster.webp");
+        std::fs::write(&art_file, b"fma webp artwork").unwrap();
+
+        let title = "Fullmetal Alchemist";
+        let cache_key = format!("tmdb_poster:v3:{}", title.to_lowercase());
+        db.set_setting(&cache_key, &art_file.display().to_string())
+            .unwrap();
+
+        let initial_items = vec![ExternalMedia {
+            path: "/media/FMA_Disc1".to_string(),
+            title: title.to_string(),
+            year: Some(2003),
+            kind: "DVD".to_string(),
+            added_ms: 1000,
+        }];
+        std::fs::write(&store_file, serde_json::to_vec(&initial_items).unwrap()).unwrap();
+
+        // An active torrent also has this title
+        let other_titles = vec!["Fullmetal Alchemist".to_string()];
+
+        let removed = remove_external_media_core(
+            &store_file,
+            Some(&db),
+            Some(&cache_dir),
+            Some(&thumbs_dir),
+            &other_titles,
+            "/media/FMA_Disc1",
+        )
+        .expect("removal failed");
+
+        assert_eq!(removed, 1);
+
+        // Because the torrent still needs this metadata/artwork, it is preserved
+        assert_eq!(
+            db.get_setting(&cache_key).unwrap().as_deref(),
+            Some(art_file.to_str().unwrap())
+        );
+        assert!(art_file.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_remove_external_media_absent_metadata_succeeds() {
+        let temp_dir = std::env::temp_dir().join(format!("neb_absent_test_{}", std::process::id()));
+        let store_file = temp_dir.join("external_media.json");
+        let db_file = temp_dir.join("test.db");
+        let cache_dir = temp_dir.join("cache");
+        let thumbs_dir = temp_dir.join("thumbnails");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::create_dir_all(&thumbs_dir).unwrap();
+
+        let db = crate::db::Database::new(&db_file).unwrap();
+
+        let initial_items = vec![ExternalMedia {
+            path: "/media/Unknown_Home_Video".to_string(),
+            title: "Unknown Home Video".to_string(),
+            year: None,
+            kind: "File".to_string(),
+            added_ms: 1000,
+        }];
+        std::fs::write(&store_file, serde_json::to_vec(&initial_items).unwrap()).unwrap();
+
+        // No artwork, no DB settings
+        let removed = remove_external_media_core(
+            &store_file,
+            Some(&db),
+            Some(&cache_dir),
+            Some(&thumbs_dir),
+            &[],
+            "/media/Unknown_Home_Video",
+        )
+        .expect("removal of item with no metadata should succeed");
+
+        assert_eq!(removed, 1);
+        let store_after: Vec<ExternalMedia> =
+            serde_json::from_slice(&std::fs::read(&store_file).unwrap()).unwrap();
+        assert!(store_after.is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_late_metadata_fetch_after_removal_is_dropped() {
+        let title = "late_movie_test_unique";
+        assert!(!is_title_recently_removed(title));
+
+        mark_title_removed(title);
+        assert!(is_title_recently_removed(title));
+
+        unmark_title_removed(title);
+        assert!(!is_title_recently_removed(title));
+    }
+}
+
+/// Thread-safe tombstone registry of recently removed titles. Prevents late in-flight
+/// network fetches or background callbacks from reviving deleted records or writing
+/// orphan cache files after a user removes a title from the library.
+static RECENTLY_REMOVED_TITLES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+pub fn mark_title_removed(title: &str) {
+    if let Ok(mut map) = RECENTLY_REMOVED_TITLES.lock() {
+        map.insert(title.trim().to_lowercase(), std::time::Instant::now());
+    }
+}
+
+pub fn unmark_title_removed(title: &str) {
+    if let Ok(mut map) = RECENTLY_REMOVED_TITLES.lock() {
+        map.remove(&title.trim().to_lowercase());
+    }
+}
+
+pub fn is_title_recently_removed(title: &str) -> bool {
+    if let Ok(mut map) = RECENTLY_REMOVED_TITLES.lock() {
+        let now = std::time::Instant::now();
+        map.retain(|_, instant| now.duration_since(*instant) < std::time::Duration::from_secs(300));
+        map.contains_key(&title.trim().to_lowercase())
+    } else {
+        false
     }
 }
 
@@ -2975,6 +3278,8 @@ pub fn add_external_media_batch(
         } else {
             entry.title.trim().to_string()
         };
+        unmark_title_removed(&title_clean);
+        unmark_title_removed(&entry.title);
         let year = parsed.year.map(|y| y as i32);
         let kind = classify_external(&entry.path);
 
@@ -3038,12 +3343,228 @@ pub fn list_external_media(app: tauri::AppHandle) -> Result<Vec<ExternalMedia>, 
     Ok(live)
 }
 
-/// Remove an entry explicitly (owner-initiated delete in the collection).
+/// Core logic for removing an external media item and cleaning up its unshared metadata and artwork.
+/// Takes explicit dependencies so it can be thoroughly unit tested in isolation without a running Tauri runtime.
+pub fn remove_external_media_core(
+    store_file: &Path,
+    db: Option<&crate::db::Database>,
+    cache_dir: Option<&Path>,
+    thumbs_dir: Option<&Path>,
+    other_library_titles: &[String],
+    target_path: &str,
+) -> Result<usize, String> {
+    let target_root = release_root_of(target_path);
+    let mut items: Vec<ExternalMedia> = if store_file.exists() {
+        let b = std::fs::read(store_file).map_err(|e| format!("read store: {e}"))?;
+        serde_json::from_slice(&b).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let matched_items: Vec<ExternalMedia> = items
+        .iter()
+        .filter(|m| {
+            m.path == target_path
+                || m.path == target_root
+                || release_root_of(&m.path) == target_root
+        })
+        .cloned()
+        .collect();
+
+    if matched_items.is_empty() {
+        return Ok(0);
+    }
+
+    // Retain only non-matching records and write to store
+    items.retain(|m| {
+        m.path != target_path && m.path != target_root && release_root_of(&m.path) != target_root
+    });
+    let data = serde_json::to_vec_pretty(&items).map_err(|e| format!("serialize store: {e}"))?;
+    std::fs::write(store_file, data).map_err(|e| format!("write store: {e}"))?;
+
+    // Collect titles owned by the removed item(s)
+    let mut titles_to_clean: Vec<String> = Vec::new();
+    for m in &matched_items {
+        titles_to_clean.push(m.title.clone());
+        let parsed = crate::utils::media_parser::MediaTitleParser::parse(&m.title);
+        if !parsed.clean_title.is_empty() && !parsed.clean_title.eq_ignore_ascii_case(&m.title) {
+            titles_to_clean.push(parsed.clean_title);
+        }
+    }
+
+    // Collect remaining titles from remaining items and other library titles
+    let mut remaining_titles: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for m in &items {
+        remaining_titles.insert(m.title.to_lowercase());
+        let parsed = crate::utils::media_parser::MediaTitleParser::parse(&m.title);
+        if !parsed.clean_title.is_empty() {
+            remaining_titles.insert(parsed.clean_title.to_lowercase());
+        }
+    }
+    for t in other_library_titles {
+        remaining_titles.insert(t.to_lowercase());
+        let parsed = crate::utils::media_parser::MediaTitleParser::parse(t);
+        if !parsed.clean_title.is_empty() {
+            remaining_titles.insert(parsed.clean_title.to_lowercase());
+        }
+    }
+
+    // Clean up unshared metadata and artwork
+    for title in titles_to_clean {
+        let t_lower = title.trim().to_lowercase();
+        if t_lower.is_empty() {
+            continue;
+        }
+
+        mark_title_removed(&t_lower);
+
+        if remaining_titles.contains(&t_lower) {
+            tracing::info!(
+                "[library] title {t_lower:?} is shared with remaining library item(s) — preserving shared metadata"
+            );
+            continue;
+        }
+
+        let mut candidate_art_files: Vec<PathBuf> = Vec::new();
+
+        if let Some(db_ref) = db {
+            for version in ["v3", "v2"] {
+                let cache_key = format!("tmdb_poster:{version}:{t_lower}");
+                if let Ok(Some(cached_path)) = db_ref.get_setting(&cache_key) {
+                    let trimmed = cached_path.trim();
+                    if !trimmed.is_empty() {
+                        candidate_art_files.push(PathBuf::from(trimmed));
+                    }
+                }
+                let _ = db_ref.delete_setting(&cache_key);
+                let _ = db_ref.delete_settings_by_prefix(&format!("{cache_key}:"));
+            }
+        }
+
+        // Local thumbnail caches derived from media paths
+        for m in &matched_items {
+            let p = Path::new(&m.path);
+            let file_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("media");
+            let hash = format!(
+                "{:x}",
+                crate::utils::library_cleaner::md5_hash(m.path.as_bytes())
+            );
+            if let Some(cd) = cache_dir {
+                candidate_art_files.push(
+                    cd.join("thumbnails")
+                        .join(format!("{file_stem}_{hash}.jpg")),
+                );
+            }
+            if let Some(td) = thumbs_dir {
+                candidate_art_files.push(td.join(format!("{file_stem}_{hash}.jpg")));
+            }
+        }
+
+        // Delete candidate art files safely
+        for art_path in candidate_art_files {
+            if !art_path.exists() || !art_path.is_file() {
+                continue;
+            }
+
+            // CRITICAL DATA SAFETY BOUNDARY:
+            // Under no circumstances delete a file that is not strictly inside internal cache directories!
+            let is_inside_cache = cache_dir
+                .map(|cd| art_path.starts_with(cd))
+                .unwrap_or(false)
+                || thumbs_dir
+                    .map(|td| art_path.starts_with(td))
+                    .unwrap_or(false);
+
+            if !is_inside_cache {
+                tracing::warn!(
+                    "[library] skipping deletion of artwork outside cache: {}",
+                    art_path.display()
+                );
+                continue;
+            }
+
+            // Check if still referenced by any remaining DB setting
+            if let Some(db_ref) = db {
+                let count = db_ref
+                    .count_settings_with_value(&art_path.display().to_string())
+                    .unwrap_or(0);
+                if count > 0 {
+                    tracing::info!(
+                        "[library] artwork file {} is still referenced by DB — preserving",
+                        art_path.display()
+                    );
+                    continue;
+                }
+            }
+
+            tracing::info!(
+                "[library] deleting unshared cached artwork: {}",
+                art_path.display()
+            );
+            let _ = std::fs::remove_file(&art_path);
+        }
+    }
+
+    Ok(matched_items.len())
+}
+
+/// Remove an entry explicitly (owner-initiated delete in the collection)
+/// and cleans up all associated unshared metadata, artwork caches, and associations.
 #[tauri::command]
 pub fn remove_external_media(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let mut items = read_external_store(&app);
-    items.retain(|m| m.path != path);
-    write_external_store(&app, &items)
+    use tauri::Manager;
+    let store_file = external_media_path(&app)?;
+
+    let mut other_titles = Vec::new();
+    if let Some(engine) = app.try_state::<crate::engine::SharedEngine>() {
+        if let Ok(torrents) = engine.list_torrents() {
+            for t in torrents {
+                other_titles.push(t.name);
+                if let Some(meta) = t.media_meta {
+                    if !meta.clean_title.is_empty() {
+                        other_titles.push(meta.clean_title);
+                    }
+                }
+            }
+        }
+    }
+
+    let db = app
+        .try_state::<std::sync::Arc<crate::db::Database>>()
+        .map(|d| std::sync::Arc::clone(&d))
+        .or_else(|| {
+            crate::utils::paths::AppPaths::init().ok().and_then(|p| {
+                crate::db::Database::new(&p.db_file)
+                    .ok()
+                    .map(std::sync::Arc::new)
+            })
+        });
+
+    let paths = app
+        .try_state::<std::sync::Arc<crate::utils::paths::AppPaths>>()
+        .map(|p| std::sync::Arc::clone(&p))
+        .or_else(|| {
+            crate::utils::paths::AppPaths::init()
+                .ok()
+                .map(std::sync::Arc::new)
+        });
+
+    let cache_dir = paths.as_ref().map(|p| p.cache_dir.clone());
+    let thumbs_dir = dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Nebulae")
+        .join("thumbnails");
+
+    remove_external_media_core(
+        &store_file,
+        db.as_deref(),
+        cache_dir.as_deref(),
+        Some(&thumbs_dir),
+        &other_titles,
+        &path,
+    )?;
+
+    Ok(())
 }
 
 /// Toggle the player window's always-on-top pin (owner: a little mark in

@@ -337,6 +337,16 @@ pub fn fetch_poster(
             let _ = std::fs::remove_file(&raw_path);
         }
 
+        // If the title was removed while this network fetch was in flight, drop the result
+        // and do not resurrect DB records or leave orphan cache files.
+        if crate::commands::media::is_title_recently_removed(title)
+            || crate::commands::media::is_title_recently_removed(lookup_key)
+        {
+            tracing::info!("[tmdb] title {title:?} was removed during fetch — dropping result");
+            let _ = std::fs::remove_file(&webp_path);
+            return Ok(None);
+        }
+
         // 4. Persist the match (+ the overview for the hover panel).
         let _ = db.set_setting(&cache_key, &webp_path.display().to_string());
         if let Some(ov) = item.overview.clone() {
@@ -520,6 +530,15 @@ fn trakt_fallback(
     } else {
         detail.runtime
     };
+
+    if crate::commands::media::is_title_recently_removed(title)
+        || crate::commands::media::is_title_recently_removed(lookup_key)
+    {
+        tracing::info!("[tmdb] trakt: title {title:?} was removed during fetch — dropping result");
+        let _ = std::fs::remove_file(&webp_path);
+        return Ok(None);
+    }
+
     let _ = db.set_setting(cache_key, &webp_path.display().to_string());
     if let Some(ov) = &overview {
         let _ = db.set_setting(&format!("{cache_key}:overview"), ov);

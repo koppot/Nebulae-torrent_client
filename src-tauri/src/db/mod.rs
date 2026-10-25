@@ -71,6 +71,26 @@ impl Database {
         Ok(())
     }
 
+    pub fn delete_setting(&self, key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    pub fn delete_settings_by_prefix(&self, prefix: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("{prefix}%");
+        conn.execute("DELETE FROM settings WHERE key LIKE ?1", params![pattern])?;
+        Ok(())
+    }
+
+    pub fn count_settings_with_value(&self, value: &str) -> Result<usize> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT COUNT(*) FROM settings WHERE value = ?1")?;
+        let count: usize = stmt.query_row(params![value], |r| r.get(0))?;
+        Ok(count)
+    }
+
     pub fn reset_all_settings(&self) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM settings", [])?;
