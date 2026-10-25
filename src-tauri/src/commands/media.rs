@@ -453,6 +453,14 @@ fn poison<T>(g: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// generation at or below the returned value belongs to a session that has
 /// already been torn down.
 pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
+    stop_session_inner(app, state, true)
+}
+
+pub fn stop_session_inner(
+    app: &tauri::AppHandle,
+    state: &PlayerState,
+    emit_close_event: bool,
+) -> u64 {
     // Invalidate every background helper belonging to the outgoing session
     // BEFORE touching the player pointer.
     let gen = state
@@ -487,7 +495,9 @@ pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
             };
             // Close the player first (detaching Direct3D/HWND on Windows) before hiding the overlay
             session.close(lib);
-            let _ = player::set_overlay_hidden(app, true);
+            if emit_close_event {
+                let _ = player::set_overlay_hidden(app, true);
+            }
         }
     }
     *poison(&state.instance) = 0;
@@ -503,9 +513,11 @@ pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
         .edr_applied
         .store(false, std::sync::atomic::Ordering::SeqCst);
 
-    use tauri::Emitter;
-    let _ = app.emit("player://closed", ());
-    let _ = app.emit("player-closed", ());
+    if emit_close_event {
+        use tauri::Emitter;
+        let _ = app.emit("player://closed", ());
+        let _ = app.emit("player-closed", ());
+    }
     gen
 }
 
@@ -667,6 +679,15 @@ fn start_playback_inner(
                         resolved.resolved_path,
                         resolved.is_disc
                     );
+                    let is_menu_attempt = resolved.is_disc && !resume && explicit_feature.is_none();
+                    if is_menu_attempt {
+                        // Keep audio muted while menu startup / fallback is unresolved:
+                        // avoids pre-roll or temporary audio playing unseen and abruptly restarting.
+                        unsafe {
+                            (lib.libvlc_audio_set_volume)(session.media_player as *mut c_void, 0);
+                        }
+                    }
+
                     if resolved.is_disc && !resume && explicit_feature.is_none() {
                         // SINGLE MENU ATTEMPT WITH BOUNDED WAIT & MAIN-FEATURE FALLBACK:
                         // Attempt to reach the authored menu once. If the menu cannot be reached
@@ -722,48 +743,49 @@ fn start_playback_inner(
                                 // If already at menu (e.g. DVD VMGM or discs starting directly at menu), done.
                                 if unsafe { engine::is_menu_title(&lib, mp) } {
                                     tracing::info!("[player] disc already at authored menu");
-                                    return;
-                                }
-
-                                let nav_menu = {
+                                    menu_reached = true;
+                                } else {
+                                    // Try direct jump to menu title if one is flagged (e.g. Title 0 on Fuuka),
+                                    // or navigate_menu.
                                     let lib_clone = lib.clone();
-                                    move || unsafe {
-                                        if let Some(navigate_menu) =
-                                            lib_clone.libvlc_media_player_navigate_menu
+                                    unsafe {
+                                        if let Some(menu_title) =
+                                            engine::find_menu_title(&lib_clone, mp)
                                         {
-                                            navigate_menu(mp as *mut c_void);
-                                        } else {
-                                            let menu_title =
-                                                engine::find_menu_title(&lib_clone, mp)
-                                                    .unwrap_or(0);
+                                            tracing::info!(
+                                                "[player] menu startup: jumping directly to menu title {menu_title}"
+                                            );
                                             (lib_clone.libvlc_media_player_set_title)(
                                                 mp as *mut c_void,
                                                 menu_title,
                                             );
+                                        } else if let Some(navigate_menu) =
+                                            lib_clone.libvlc_media_player_navigate_menu
+                                        {
+                                            tracing::info!(
+                                                "[player] menu startup: dispatching single navigate_menu attempt"
+                                            );
+                                            navigate_menu(mp as *mut c_void);
                                         }
                                     }
-                                };
 
-                                tracing::info!(
-                                    "[player] menu startup: dispatching single INPUT_NAV_MENU attempt"
-                                );
-                                nav_menu();
-
-                                // Check if navigate_menu succeeded within 400ms (20 * 20ms)
-                                for _ in 0..20 {
-                                    std::thread::sleep(std::time::Duration::from_millis(20));
-                                    let gen_now =
-                                        state.session_gen.load(std::sync::atomic::Ordering::SeqCst);
-                                    if gen_now != menu_gen || !*poison(&state.started) {
-                                        return;
-                                    }
-                                    let mp = *poison(&state.media_player);
-                                    if mp == 0 || mp != menu_mp {
-                                        return;
-                                    }
-                                    if unsafe { engine::is_menu_title(&lib, mp) } {
-                                        menu_reached = true;
-                                        break;
+                                    // Check if menu title became active within 600ms (30 * 20ms)
+                                    for _ in 0..30 {
+                                        std::thread::sleep(std::time::Duration::from_millis(20));
+                                        let gen_now = state
+                                            .session_gen
+                                            .load(std::sync::atomic::Ordering::SeqCst);
+                                        if gen_now != menu_gen || !*poison(&state.started) {
+                                            return;
+                                        }
+                                        let mp = *poison(&state.media_player);
+                                        if mp == 0 || mp != menu_mp {
+                                            return;
+                                        }
+                                        if unsafe { engine::is_menu_title(&lib, mp) } {
+                                            menu_reached = true;
+                                            break;
+                                        }
                                     }
                                 }
 
@@ -806,6 +828,9 @@ fn start_playback_inner(
 
                             if menu_reached {
                                 tracing::info!("[player] menu startup: disc reached authored menu within bounded wait");
+                                unsafe {
+                                    (lib.libvlc_audio_set_volume)(menu_mp as *mut c_void, 80);
+                                }
                                 return;
                             }
 
@@ -837,7 +862,7 @@ fn start_playback_inner(
                                     );
 
                                     if let Some(ref clip_path) = candidate.primary_clip_path {
-                                        let _ = stop_session(&app_menu, &state);
+                                        let _ = stop_session_inner(&app_menu, &state, false);
                                         let disc_str = disc_root.to_string_lossy().into_owned();
                                         match start_playback_inner(
                                             &app_menu,
