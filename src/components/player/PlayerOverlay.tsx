@@ -190,7 +190,6 @@ export default function PlayerOverlay() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [fallbackMessage, setFallbackMessage] = useState<string | null>(null);
-  const [settled, setSettled] = useState(false);
   // Latest poll/state mirrors for the unified keyboard handler (it must not
   // re-register on every poll tick).
   const pollRef = useRef(poll);
@@ -219,7 +218,6 @@ export default function PlayerOverlay() {
       setMenuUnavailable(false);
       setFallbackMessage(null);
       setChapterMarks([]);
-      setSettled(false);
       return;
     }
     window.focus();
@@ -228,21 +226,9 @@ export default function PlayerOverlay() {
     setDiscChoices(null);
     setAuthoredTitle(null);
     setErrorMessage(null);
-    setSettled(false);
 
     const apply = (p: Poll) => {
       setPoll(p);
-      // Settle playback presentation:
-      // 1. Disc menu reached (p.at_menu is true).
-      // 2. Main feature / stream actively rendering frames (p.playing && p.time_ms > 0).
-      // 3. Direct non-disc media actively playing (p.playing && p.length_ms > 0).
-      if (
-        p.at_menu ||
-        (p.playing && p.time_ms > 0) ||
-        (!player.isDisc && p.playing && p.length_ms > 0)
-      ) {
-        setSettled(true);
-      }
       // Persist the playback position so Resume can skip the disc menu and
       // jump straight back into the feature (throttled; menus/idle excluded).
       const now = Date.now();
@@ -273,14 +259,13 @@ export default function PlayerOverlay() {
       ro.disconnect();
       window.removeEventListener('resize', syncViewport);
     };
-  }, [player.open, player.resolvedPath, syncViewport, player.isDisc]);
+  }, [player.open, player.resolvedPath, syncViewport]);
 
   // Listen for playback errors (e.g. AACS decryption failure detected by liveness check).
   useEffect(() => {
     if (!player.open) return;
     const unlisten = listen<string>('nebulae://player-error', (event) => {
       setErrorMessage(event.payload);
-      setSettled(true);
     });
     return () => {
       unlisten.then((fn) => fn()).catch(() => {});
@@ -298,13 +283,13 @@ export default function PlayerOverlay() {
     };
   }, []);
 
-  // Track the volume slider once playback is settled (preserves mute during startup probe).
+  // Track the volume slider once playback is running.
   useEffect(() => {
-    if (player.open && settled) {
-      invoke('player_set_volume', { volume: muted ? 0 : volume }).catch(() => {});
+    if (player.open) {
+      invoke('player_set_volume', { volume }).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player.open, settled]);
+  }, [player.open]);
 
   // Unified keyboard control. Mouse AND keyboard events over the video are
   // captured by the native overlay NSView, which forwards key presses as
@@ -963,39 +948,6 @@ export default function PlayerOverlay() {
         onDoubleClick={onVideoDoubleClick}
       />
 
-      {/* Stable opaque loading surface while playback startup is unresolved */}
-      {!settled && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#141414] select-none pointer-events-auto">
-          {/* Top-right Cancel button */}
-          <div className="absolute top-4 right-4">
-            <button
-              type="button"
-              onClick={() => void closePlayer()}
-              className="p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition"
-              title="Cancel and close (Escape / Q)"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="flex flex-col items-center gap-4 max-w-sm px-6 text-center">
-            {/* Spinner ring */}
-            <div className="relative w-10 h-10">
-              <div className="w-10 h-10 rounded-full border-2 border-white/20 border-t-[#e50914] animate-spin" />
-            </div>
-
-            <div className="space-y-1">
-              <h2 className="text-base font-semibold text-white tracking-wide truncate max-w-[320px]">
-                {player.title || 'Loading'}
-              </h2>
-              <p className="text-xs text-[#888888]">
-                {fallbackMessage ? fallbackMessage : (player.isDisc ? 'Preparing disc playback…' : 'Starting playback…')}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
       {ended && (
         <div className="absolute inset-x-0 top-0 flex-1 flex items-center justify-center pointer-events-none">
           <button
@@ -1015,7 +967,7 @@ export default function PlayerOverlay() {
       <div
         data-player-bar
         className={`absolute inset-x-0 bottom-0 z-10 transition-opacity duration-300 ${
-          settled && controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         // Black glow so the bar stays readable over bright video (the bar
         // itself is background-less and floats over the native video).
