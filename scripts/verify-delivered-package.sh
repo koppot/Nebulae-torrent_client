@@ -15,11 +15,25 @@
 #
 # The paths, SHA and record are required: a default path would let a stale
 # package pass as the delivered one.
+#
+# Candidate mode: scripts/verify-delivered-package.sh --candidate DMG UPDATER_TAR SHA RECORD
+# is for NOT-A-RELEASE-ASSET candidate builds, which carry no production-key updater
+# signature. It skips step 7 (the production-key signature check), requires the build
+# record to carry the NOT-A-RELEASE-ASSET marker, and tolerates a missing updater
+# tarball. Everything else (DMG, codesign, embedded <SHA>-clean IDs) still runs. A
+# candidate pass never qualifies a package for publishing: release mode (no flag) is the
+# only mode that does, and verify-release-provenance.py refuses candidate records there.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+CANDIDATE=0
+if [[ "${1:-}" == "--candidate" ]]; then
+    CANDIDATE=1
+    shift
+fi
 
 DMG_PATH="${1:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
 UPDATER_PATH="${2:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
@@ -44,7 +58,11 @@ log() {
     printf "=== %s ===\n" "$*"
 }
 
-log "Running Post-Delivery Verification Gate on Candidate Packages"
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    log "CANDIDATE CHECK (NOT-A-RELEASE-ASSET): production-key updater signature check is skipped; not a release gate"
+else
+    log "Running Post-Delivery Verification Gate on Candidate Packages"
+fi
 
 # -----------------------------------------------------------------------------
 # Check 1: Outer DMG File Existence and Finder Custom Icon Attributes
@@ -138,10 +156,19 @@ pass "tailscaled nested code signature verified"
 PROV_BINS=()
 while IFS= read -r -d '' f; do PROV_BINS+=("$f"); done < <(find "$APP_DIR/Contents/MacOS" -maxdepth 1 -type f -print0)
 [[ "${#PROV_BINS[@]}" -gt 0 ]] || fail "No executables found in $APP_DIR/Contents/MacOS to check"
-[[ -f "$UPDATER_PATH" ]] || fail "Updater payload not found at $UPDATER_PATH"
-python3 "$SCRIPT_DIR/verify-release-provenance.py" --sha "$APPROVED_SHA" --record "$BUILD_RECORD" \
-    "${PROV_BINS[@]}" "$UPDATER_PATH" || fail "Release provenance gate failed for $APPROVED_SHA"
-pass "Release provenance gate passed for $APPROVED_SHA"
+PROV_ARGS=()
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    PROV_ARGS=(--candidate)
+    if [[ -f "$UPDATER_PATH" ]]; then PROV_BINS+=("$UPDATER_PATH"); fi
+    python3 "$SCRIPT_DIR/verify-release-provenance.py" "${PROV_ARGS[@]}" --sha "$APPROVED_SHA" --record "$BUILD_RECORD" \
+        "${PROV_BINS[@]}" || fail "Candidate provenance check failed for $APPROVED_SHA"
+    pass "Candidate provenance check passed for $APPROVED_SHA (NOT-A-RELEASE-ASSET)"
+else
+    [[ -f "$UPDATER_PATH" ]] || fail "Updater payload not found at $UPDATER_PATH"
+    python3 "$SCRIPT_DIR/verify-release-provenance.py" --sha "$APPROVED_SHA" --record "$BUILD_RECORD" \
+        "${PROV_BINS[@]}" "$UPDATER_PATH" || fail "Release provenance gate failed for $APPROVED_SHA"
+    pass "Release provenance gate passed for $APPROVED_SHA"
+fi
 
 # Unmount cleanly
 hdiutil detach "$MNT_DIR" -force >/dev/null 2>&1 || diskutil eject "$MNT_DIR" >/dev/null 2>&1 || true
@@ -153,7 +180,9 @@ pass "DMG unmounted cleanly"
 # Check 4: Verify Detached Updater Tarball and Minisign Signature
 # -----------------------------------------------------------------------------
 log "5. Verifying Detached Updater Tarball & Minisign Signature"
-if [[ -f "$UPDATER_PATH" ]]; then
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    printf "⚠️  CANDIDATE CHECK: skipping production-key updater signature verification (NOT-A-RELEASE-ASSET)\n"
+elif [[ -f "$UPDATER_PATH" ]]; then
     [[ -s "$UPDATER_PATH" ]] || fail "Updater payload is empty: $UPDATER_PATH"
     [[ -f "$UPDATER_SIG_PATH" ]] || fail "Missing detached signature for updater: $UPDATER_SIG_PATH"
 
@@ -165,5 +194,9 @@ else
 fi
 
 printf "\n============================================================\n"
-printf "🎉 ALL POST-DELIVERY VERIFICATION GATE CHECKS PASSED (100%%)!\n"
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    printf "🧪 CANDIDATE CHECKS PASSED (NOT-A-RELEASE-ASSET: this is not a release gate)\n"
+else
+    printf "🎉 ALL POST-DELIVERY VERIFICATION GATE CHECKS PASSED (100%%)!\n"
+fi
 printf "============================================================\n"

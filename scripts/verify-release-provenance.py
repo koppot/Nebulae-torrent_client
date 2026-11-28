@@ -15,6 +15,12 @@
     package manifest included) and unverified_items (each confirmed by the user
     in writing).
 
+A record carrying the NOT-A-RELEASE-ASSET marker (key "marker") describes a
+candidate build. Release mode REFUSES such a record, always. Only the explicit
+--candidate mode accepts one, and it accepts nothing else; it checks the
+embedded build IDs and the record's SHA, prints that it is a candidate check,
+and never certifies an asset for publication.
+
 The record is bound to the approved SHA, not to asset bytes (CI builds its own
 assets; their bytes are judged by rule (a)). --require-head also demands that
 the checked-out HEAD is the approved SHA. Any unexpected error is a FAIL.
@@ -42,6 +48,7 @@ ASSET_BIN_RE = re.compile(r"^nebulae(-(linux|macos|darwin|windows)[a-z0-9_-]*)?(
 ID_RE = re.compile(rb"[0-9a-f]{40}-(?:clean|dirty|unknown)")
 DIRTY_RE = re.compile(rb"[0-9a-f]{40}-dirty")
 REQUIRED_GATES = ("baseline_comparison", "package_manifest")
+CANDIDATE_MARKER = "NOT-A-RELEASE-ASSET"
 SKIP_EXT = (".sig", ".minisig", ".asc", ".sha256", ".sha512", ".txt", ".json", ".md")
 TAR_EXT = (".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar")
 SEVENZ_EXT = (".exe", ".msi", ".deb", ".rpm", ".dmg", ".cpio", ".hfs")  # 7z opens a dmg to its inner .hfs
@@ -235,7 +242,22 @@ def check_asset(path, sha, errs):
     return scan_container(p, p.name, sha, errs)
 
 
+def is_candidate_record(rec):
+    return isinstance(rec, dict) and (rec.get("marker") == CANDIDATE_MARKER or rec.get("candidate") is True)
+
+
+def check_candidate_record(rec, sha, errs):
+    """Candidate mode: the record must carry the marker and name the checked SHA.
+    The release rules (b)-(d) do not apply and are NOT checked."""
+    if not is_candidate_record(rec) or rec.get("marker") != CANDIDATE_MARKER:
+        errs.append(f"record: candidate mode requires the {CANDIDATE_MARKER} marker in the build record")
+    if rec.get("sha") != sha:
+        errs.append("record: sha does not match the checked SHA")
+
+
 def check_record(rec, sha, errs):
+    if is_candidate_record(rec):
+        errs.append(f"record: build record is marked {CANDIDATE_MARKER} (candidate); release mode refuses it")
     if rec.get("sha") != sha:
         errs.append("record: sha does not match the approved SHA")
     if rec.get("fresh_clone") is not True:
@@ -270,7 +292,7 @@ def check_head(sha, errs):
         errs.append(f"head: checked-out HEAD {head or '?'} is not the approved SHA {sha}")
 
 
-def verify(sha, assets, record, record_only=False, require_head=False):
+def verify(sha, assets, record, record_only=False, require_head=False, candidate=False):
     errs = []
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return ["sha must be a full 40-character lowercase SHA"]
@@ -285,6 +307,8 @@ def verify(sha, assets, record, record_only=False, require_head=False):
         errs.append("no Nebulae binary was read from any asset (only metadata files given?)")
     if record is None:
         errs.append("no build record given")
+    elif candidate:
+        check_candidate_record(record, sha, errs)
     else:
         check_record(record, sha, errs)
     return errs
@@ -310,16 +334,21 @@ def main(argv=None):
     ap.add_argument("--record-env", help="name of an environment variable holding the record JSON")
     ap.add_argument("--record-only", action="store_true", help="check the record (and HEAD) with no assets")
     ap.add_argument("--require-head", action="store_true", help="HEAD of the current checkout must equal --sha")
+    ap.add_argument("--candidate", action="store_true",
+                    help=f"candidate check: needs a record marked {CANDIDATE_MARKER}; never valid for a publishable asset")
     ap.add_argument("assets", nargs="*")
     a = ap.parse_args(argv)
     try:
         rec = load_record(a.record, a.record_env)
-        errs = verify(a.sha, a.assets, rec, a.record_only, a.require_head)
+        errs = verify(a.sha, a.assets, rec, a.record_only, a.require_head, a.candidate)
     except Exception as e:  # noqa: BLE001 - a gate that crashes must refuse, not pass
         errs = [f"internal error: {type(e).__name__}: {e}"]
     for e in errs:
         print("FAIL", e)
-    print("PROVENANCE", "FAILED" if errs else "OK")
+    if a.candidate:
+        print("PROVENANCE CANDIDATE CHECK", "FAILED" if errs else f"OK ({CANDIDATE_MARKER}: not a release gate)")
+    else:
+        print("PROVENANCE", "FAILED" if errs else "OK")
     return 1 if errs else 0
 
 

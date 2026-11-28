@@ -529,6 +529,10 @@ jobs:
               print("FAIL", e)
           sys.exit(1 if errs else 0)
           PY
+          # Candidate mode: the record is marked NOT-A-RELEASE-ASSET, which release mode refuses.
+          printf '{"marker":"NOT-A-RELEASE-ASSET","sha":"%s"}\n' "$CANDIDATE_SHA" > "$RUNNER_TEMP/candidate-build-record.json"
+          python3 scripts/verify-release-provenance.py --candidate --sha "$CANDIDATE_SHA" \
+            --record "$RUNNER_TEMP/candidate-build-record.json" "${ASSETS[@]}"
           {
             echo "NOT A RELEASE ASSET. Workflow artifact for agent verification only."
             echo "source sha: $CANDIDATE_SHA"

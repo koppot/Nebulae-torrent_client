@@ -334,6 +334,9 @@ jobs:
               print("FAIL", e)
           sys.exit(1 if errs else 0)
           PY
+          printf '{"marker":"NOT-A-RELEASE-ASSET","sha":"%s"}\n' "${{ inputs.expected_sha }}" > "$RUNNER_TEMP/candidate-build-record.json"
+          python3 scripts/verify-release-provenance.py --candidate --sha "${{ inputs.expected_sha }}" \
+            --record "$RUNNER_TEMP/candidate-build-record.json" artifacts/nebulae.exe
           {
             echo "NOT A RELEASE ASSET. Unsigned workflow artifact for agent verification only."
             echo "source sha: ${{ inputs.expected_sha }}"
