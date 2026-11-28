@@ -397,6 +397,17 @@ pub fn migrate_stock_listening_port_once(db: &Database, settings: &mut UserSetti
     }
 }
 
+/// After settings were saved: the user now owns the port (the stock-port
+/// migration must not run again), and a changed port is remembered as
+/// user-chosen and logged once with old, new and source.
+pub fn record_listening_port_save(db: &Database, previous: u16, new: u16) {
+    let _ = db.set_setting(LISTENING_PORT_STOCK_MIGRATED_KEY, "true");
+    if new != previous {
+        let _ = db.set_setting(LISTENING_PORT_USER_CHOSEN_KEY, "true");
+        tracing::info!("[port] listening port changed {previous} -> {new} (source: settings)");
+    }
+}
+
 /// The incoming port stored in the user settings: the single source every
 /// reader (startup, connectivity doctor, port watch) uses. No mapping happens
 /// here; the stock-port migration is applied at load time, once.
@@ -501,11 +512,17 @@ pub fn save_user_settings(
         &settings.seeding_limit_action,
     )?;
 
+    if settings.listening_port == 0 {
+        return Err("The incoming port must be between 1 and 65535".to_string());
+    }
+    let previous_port = configured_listening_port(&db);
+
     let json = serde_json::to_string(&settings)
         .map_err(|e| format!("Failed to serialize settings: {e}"))?;
 
     db.set_setting("user_settings_json", &json)
         .map_err(|e| format!("Failed to save settings: {e}"))?;
+    record_listening_port_save(&db, previous_port, settings.listening_port);
 
     apply_autostart(settings.start_on_boot, settings.start_minimized)?;
 
@@ -900,6 +917,27 @@ mod tests {
         assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
         assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
         assert_eq!(configured_listening_port(&db), 51413);
+    }
+
+    #[test]
+    fn saving_a_changed_port_marks_it_user_chosen_and_stops_the_stock_migration() {
+        let db = port_db(41413);
+        assert!(!listening_port_is_user_chosen(&db));
+        record_listening_port_save(&db, 41413, 41413);
+        assert!(
+            !listening_port_is_user_chosen(&db),
+            "an unchanged port is not a choice"
+        );
+
+        record_listening_port_save(&db, 41413, 52000);
+        assert!(listening_port_is_user_chosen(&db));
+        // The flag from the save also protects a later 51413 from the migration.
+        let mut s = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        assert!(!migrate_stock_listening_port_once(&db, &mut s));
+        assert_eq!(s.listening_port, 51413);
     }
 
     #[test]

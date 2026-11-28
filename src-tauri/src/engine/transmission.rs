@@ -1456,6 +1456,16 @@ pub fn run_librqbit_migration(
     let _ = db.set_setting("transmission_migration_completed", "true");
 }
 
+/// The port to push to the live daemon, or None when it already listens there
+/// (or the setting is not a usable port).
+fn peer_port_to_apply(live: Option<u64>, desired: u16) -> Option<u16> {
+    if desired == 0 || live == Some(desired as u64) {
+        None
+    } else {
+        Some(desired)
+    }
+}
+
 /// Owner directive: try different peer ports until one is found externally
 /// reachable. Each candidate is applied live (`session-set` "peer-port", the
 /// daemon rebinds) and tested with Transmission's own external port test.
@@ -4349,6 +4359,7 @@ impl TorrentEngine for TransmissionTorrentEngine {
         let sp = self.config_dir.join("settings.json");
         if let Ok(raw) = std::fs::read_to_string(&sp) {
             if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                v["peer-port"] = json!(settings.listening_port);
                 v["peer-limit-per-torrent"] = json!(peer_per_torrent);
                 v["peer-limit-global"] = json!(peer_global);
                 v["upload-slots-per-torrent"] = json!(unchoke_slots);
@@ -4433,6 +4444,20 @@ impl TorrentEngine for TransmissionTorrentEngine {
             "script-torrent-done-enabled":   script_enabled,
             "script-torrent-done-filename":  settings.external_program_command,
         }))?;
+
+        // 2b. The incoming port reaches the running daemon too (it used to be
+        // read only at spawn, so a changed port needed a restart). Only pushed
+        // when it differs from the live port, so ordinary saves never rebind.
+        let live_port = self
+            .rpc_client
+            .session_get()
+            .ok()
+            .and_then(|s| s.get("peer-port").and_then(|p| p.as_u64()));
+        if let Some(port) = peer_port_to_apply(live_port, settings.listening_port) {
+            if let Err(e) = self.rpc_client.session_set(json!({ "peer-port": port })) {
+                warn!("[port] could not apply listening port {port} to the live engine: {e}");
+            }
+        }
 
         info!(
             "[settings] session applied — racing={} peers_per_torrent={} global_peers={} \
@@ -5101,6 +5126,26 @@ mod tests {
         assert_eq!(
             apply_address_family_preference("", "0.0.0.0", "::"),
             ("0.0.0.0".to_string(), "::".to_string())
+        );
+    }
+
+    #[test]
+    fn live_port_is_pushed_only_when_it_differs() {
+        assert_eq!(peer_port_to_apply(Some(41413), 52000), Some(52000));
+        assert_eq!(
+            peer_port_to_apply(None, 52000),
+            Some(52000),
+            "unknown live port: set it"
+        );
+        assert_eq!(
+            peer_port_to_apply(Some(52000), 52000),
+            None,
+            "no needless rebind"
+        );
+        assert_eq!(
+            peer_port_to_apply(Some(41413), 0),
+            None,
+            "0 is never applied"
         );
     }
 
