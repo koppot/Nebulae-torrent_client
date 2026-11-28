@@ -129,10 +129,19 @@ jobs:
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             artifact_name: 'Nebulae-macOS-x64.dmg'
-          - platform: 'windows-latest'
-            target: 'x86_64-pc-windows-msvc'
-            args: ''
-            artifact_name: 'Nebulae-Setup-x64.exe'
+          # Windows is DISABLED in this workflow (see notes in Notion section 48B).
+          # The windows-gnu build from the Supermicro kit is the Windows release
+          # truth. The MSVC build below was the defective one, so this workflow
+          # must not build or upload Windows assets. Windows assets are attached
+          # only by the manual process, through the provenance gate
+          # (scripts/verify-release-provenance.py). GitHub does not allow the
+          # matrix context in a job-level "if", so the leg is taken out of the
+          # matrix; the Windows steps below stay in place, inert, for the day the
+          # owner re-enables a Windows leg:
+          #   - platform: 'windows-latest'
+          #     target: 'x86_64-pc-windows-msvc'
+          #     args: ''
+          #     artifact_name: 'Nebulae-Setup-x64.exe'
 
     runs-on: ${{ matrix.platform }}
 
