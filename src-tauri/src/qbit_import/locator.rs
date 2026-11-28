@@ -318,9 +318,10 @@ fn get_platform_candidates() -> Vec<(PathBuf, String)> {
 
 #[cfg(target_os = "windows")]
 fn probe_windows_profile_cmdline() -> Option<PathBuf> {
-    // Best effort via PowerShell CIM instance query; failure is ignored
-    use std::process::Command;
-    let output = Command::new("powershell")
+    // Best effort via PowerShell CIM instance query; failure is ignored.
+    // Hidden command: never flash a console window in the GUI app (D8).
+    use crate::utils::process::create_hidden_command;
+    let output = create_hidden_command("powershell")
         .args([
             "-NoProfile",
             "-Command",
@@ -338,8 +339,9 @@ fn probe_windows_profile_cmdline() -> Option<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn probe_windows_registry_install_dir() -> Option<PathBuf> {
-    use std::process::Command;
-    let output = Command::new("reg")
+    // Hidden command: never flash a console window in the GUI app (D8).
+    use crate::utils::process::create_hidden_command;
+    let output = create_hidden_command("reg")
         .args([
             "query",
             r"HKCU\SOFTWARE\qBittorrent",
@@ -399,8 +401,9 @@ fn parse_profile_flag_from_cmd(cmd: &str) -> Option<PathBuf> {
 fn check_qbittorrent_running_system() -> (bool, Option<String>) {
     #[cfg(target_os = "windows")]
     {
-        use std::process::Command;
-        let output = Command::new("tasklist")
+        // Hidden command: never flash a console window in the GUI app (D8).
+        use crate::utils::process::create_hidden_command;
+        let output = create_hidden_command("tasklist")
             .args(["/FI", "IMAGENAME eq qbittorrent.exe", "/FO", "CSV", "/NH"])
             .output();
         match output {
