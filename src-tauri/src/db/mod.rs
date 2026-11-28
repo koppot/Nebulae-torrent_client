@@ -149,6 +149,40 @@ impl Database {
             let _ = conn.execute(&sql, []);
         }
 
+        // ASI-38 one-time heal, guarded by a settings flag: rows stored with an
+        // empty title render an empty list entry forever (a locked empty
+        // override blocks every sync, and an empty provider title never
+        // repopulates). Empty user_display_title clears the override and
+        // unlocks the row; empty display_title becomes NULL so the next sync
+        // repopulates it.
+        let heal_done = conn
+            .query_row(
+                "SELECT 1 FROM settings WHERE key = 'title_empty_heal_v1'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .is_ok();
+        if !heal_done {
+            // NULL means "no override stored" and must keep its lock; only an
+            // actually stored empty string is healed.
+            conn.execute(
+                "UPDATE torrent_metadata
+                 SET user_display_title = NULL, user_title_locked = 0
+                 WHERE user_display_title IS NOT NULL AND TRIM(user_display_title) = ''",
+                [],
+            )?;
+            conn.execute(
+                "UPDATE torrent_metadata
+                 SET display_title = NULL
+                 WHERE display_title IS NOT NULL AND TRIM(display_title) = ''",
+                [],
+            )?;
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('title_empty_heal_v1', '1')",
+                [],
+            )?;
+        }
+
         // Cleanup contaminated Fuuka poster mappings in settings (non-Fuuka entries pointing to contaminated Fuuka hash or fuuka artwork)
         let _ = conn.execute(
             "DELETE FROM settings
@@ -1149,6 +1183,19 @@ impl Database {
     /// `locked = true` prevents automatic metadata syncs from overwriting it.
     pub fn set_user_display_title(&self, info_hash: &str, title: &str, locked: bool) -> Result<()> {
         let conn = self.conn.lock().unwrap();
+        // ASI-38: an empty (or whitespace) value clears the override and
+        // unlocks the row so automatic sync resumes; an empty string is never
+        // stored, because it would render as an empty list title forever.
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            conn.execute(
+                "UPDATE torrent_metadata
+                 SET user_display_title = NULL, user_title_locked = 0
+                 WHERE info_hash = ?1",
+                params![info_hash],
+            )?;
+            return Ok(());
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -1159,14 +1206,14 @@ impl Database {
                  display_title = ?1,
                  added_at = COALESCE(added_at, ?3)
              WHERE info_hash = ?4",
-            params![title, if locked { 1i64 } else { 0i64 }, now, info_hash],
+            params![trimmed, if locked { 1i64 } else { 0i64 }, now, info_hash],
         )?;
         if updated == 0 {
             conn.execute(
                 "INSERT INTO torrent_metadata
                  (info_hash, display_title, user_display_title, user_title_locked, added_at)
                  VALUES (?1, ?2, ?2, ?3, ?4)",
-                params![info_hash, title, if locked { 1i64 } else { 0i64 }, now],
+                params![info_hash, trimmed, if locked { 1i64 } else { 0i64 }, now],
             )?;
         }
         Ok(())
@@ -1873,6 +1920,178 @@ mod tests {
 
     fn memory_db() -> Database {
         Database::new(Path::new(":memory:")).expect("in-memory database")
+    }
+
+    /// ASI-38 regression (from the §49 investigation): an empty override is
+    /// cleared and unlocks the row instead of being stored verbatim.
+    #[test]
+    fn empty_user_display_title_is_never_stored_verbatim() {
+        let db = memory_db();
+        db.set_user_display_title(HASH, "Real Title", true)
+            .expect("seed row");
+        db.set_user_display_title(HASH, "", true)
+            .expect("set_user_display_title(\"\") must not fail");
+        let meta = db
+            .get_torrent_metadata(HASH)
+            .expect("read metadata")
+            .expect("metadata row exists");
+        let stored = meta.user_display_title.as_deref().unwrap_or("");
+        assert!(
+            !stored.trim().is_empty() || stored.is_empty() && !meta.user_title_locked,
+            "empty user_display_title was stored verbatim (locked={}); \
+             the list will render an empty title",
+            meta.user_title_locked
+        );
+        assert!(
+            !meta.user_title_locked,
+            "an empty value must clear the override and unlock the row"
+        );
+    }
+
+    #[test]
+    fn whitespace_user_display_title_clears_and_unlocks() {
+        let db = memory_db();
+        db.set_user_display_title(HASH, "Real Title", true).unwrap();
+        db.set_user_display_title(HASH, "   \t\n ", false).unwrap();
+        let meta = db
+            .get_torrent_metadata(HASH)
+            .expect("read metadata")
+            .expect("metadata row exists");
+        assert!(
+            meta.user_display_title.is_none()
+                || meta
+                    .user_display_title
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty()
+        );
+        assert!(!meta.user_title_locked);
+    }
+
+    #[test]
+    fn non_empty_user_display_title_is_trimmed_and_still_locks() {
+        let db = memory_db();
+        db.set_user_display_title(HASH, "  Padded Title  ", true)
+            .unwrap();
+        let meta = db
+            .get_torrent_metadata(HASH)
+            .expect("read metadata")
+            .expect("metadata row exists");
+        assert_eq!(meta.user_display_title.as_deref(), Some("Padded Title"));
+        assert!(meta.user_title_locked);
+    }
+
+    /// ASI-38 heal: a database holding the screenshot case (engine name
+    /// "Gantz Remux", empty locked override, empty provider title) plus a
+    /// plain empty provider title is repaired on the next open, exactly once.
+    #[test]
+    fn empty_titles_are_healed_once_on_open() {
+        let dir = std::env::temp_dir().join(format!(
+            "nebulae_asi388_heal_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("heal.db");
+
+        // First open runs the heal on an empty database and sets the flag.
+        {
+            let db = Database::new(&path).expect("open db");
+            // Seed the bad rows through the raw connection: after the fix the
+            // public API refuses to store empty titles.
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO torrent_metadata
+                 (info_hash, display_title, user_display_title, user_title_locked, added_at)
+                 VALUES ('0123456789abcdef0123456789abcdef01234567', '', '', 1, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO torrent_metadata
+                 (info_hash, display_title, user_display_title, user_title_locked, added_at)
+                 VALUES ('abcdef0123456789abcdef0123456789abcdef01', '  ', NULL, 0, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO torrent_metadata
+                 (info_hash, display_title, user_display_title, user_title_locked, added_at)
+                 VALUES ('1111222233334444555566667777888899990000', 'Kept', 'Kept', 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        // The bad rows were written after the first open already set the flag
+        // (they predate the fix on a real upgrade), so clear the flag to let
+        // the heal run on the next open.
+        {
+            let db = Database::new(&path).expect("open to clear the heal flag");
+            let conn = db.conn.lock().unwrap();
+            conn.execute("DELETE FROM settings WHERE key = 'title_empty_heal_v1'", [])
+                .unwrap();
+        }
+
+        // Second open must heal the stored empty titles.
+        {
+            let db = Database::new(&path).expect("reopen db");
+            let gantz = db.get_torrent_metadata(HASH).unwrap().unwrap();
+            assert!(
+                gantz.user_display_title.is_none(),
+                "empty locked override must become NULL"
+            );
+            assert!(
+                !gantz.user_title_locked,
+                "the healed row must unlock so automatic sync resumes"
+            );
+            assert!(
+                gantz.display_title.is_none(),
+                "empty provider title must become NULL so the next sync repopulates it"
+            );
+            let plain = db.get_torrent_metadata(OTHER_HASH).unwrap().unwrap();
+            assert!(plain.display_title.is_none());
+            assert!(!plain.user_title_locked);
+            let kept = db
+                .get_torrent_metadata("1111222233334444555566667777888899990000")
+                .unwrap()
+                .unwrap();
+            assert_eq!(kept.display_title.as_deref(), Some("Kept"));
+            assert_eq!(kept.user_display_title.as_deref(), Some("Kept"));
+            assert!(kept.user_title_locked);
+        }
+
+        // The heal is guarded by a flag: a bad row written afterwards is left
+        // alone by the next open.
+        {
+            let db = Database::new(&path).expect("third open");
+            {
+                let conn = db.conn.lock().unwrap();
+                conn.execute(
+                    "INSERT INTO torrent_metadata
+                     (info_hash, display_title, user_display_title, user_title_locked, added_at)
+                     VALUES ('9999888877776666555544443333222211110000', '', '', 1, 1)",
+                    [],
+                )
+                .unwrap();
+            }
+            drop(db);
+            let db = Database::new(&path).expect("fourth open");
+            let later = db
+                .get_torrent_metadata("9999888877776666555544443333222211110000")
+                .unwrap()
+                .unwrap();
+            assert!(
+                later.user_display_title.is_some() && later.user_title_locked,
+                "the heal must run only once; the flag guards later writes"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn peer(
