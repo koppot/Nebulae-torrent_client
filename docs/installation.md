@@ -217,6 +217,7 @@ Press Enter. Nebulae will open immediately.
 
 - Drag any `.torrent` file from Finder onto the Nebulae window.
 - Click **+ Add Torrent** to paste an `adc://` or `magnet:?xt=...` link.
+- **Disc images**: Nebulae registers as a viewer for `.iso` disc image files (document type `public.iso-image`). Double-clicking an `.iso` in Finder can open it in Nebulae, and it can be dropped onto the window like a torrent file. Nebulae registers **files only** — folders cannot be associated with an application on macOS, so "Open folder in Nebulae" does not exist there (unlike Windows, where the installer registers `.iso`, `.img`, and folder handling).
 
 ---
 

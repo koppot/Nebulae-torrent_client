@@ -95,6 +95,16 @@
             "public.item"
           ]
         }
+      },
+      {
+        "ext": [
+          "iso"
+        ],
+        "name": "ISO Disc Image",
+        "description": "ISO Disc Image",
+        "mimeType": "application/x-iso9660-image",
+        "role": "Viewer",
+        "rank": "Default"
       }
     ],
     "linux": {
