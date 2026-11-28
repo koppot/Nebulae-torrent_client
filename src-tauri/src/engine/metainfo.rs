@@ -2,7 +2,6 @@ use crate::commands::torrent::{TorrentFileItem, TorrentTrackerItem};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TorrentPathHygieneReport {
@@ -441,8 +440,39 @@ pub fn ensure_torrent_storage(save_path: &Path, parsed: &ParsedTorrent) -> Resul
     Ok(content_dir)
 }
 
-/// Error text returned when a creation job is cancelled through its cancel flag.
+/// Error text returned when a creation job is cancelled.
 pub const CREATE_TORRENT_CANCELLED: &str = "cancelled";
+
+/// Writes `bytes` to `target` so that a cancel that arrives while the file is
+/// being written leaves an existing `target` untouched: the bytes go to a
+/// sibling temp file, the cancel check runs once more, and only then is the
+/// temp file renamed over `target`.
+fn write_unless_cancelled(
+    target: &Path,
+    bytes: &[u8],
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let mut tmp_name = target.as_os_str().to_owned();
+    tmp_name.push(format!(".nebulae-tmp-{}", std::process::id()));
+    let tmp = PathBuf::from(tmp_name);
+    std::fs::write(&tmp, bytes).map_err(|e| {
+        format!(
+            "Failed to write .torrent file to '{}': {e}",
+            target.display()
+        )
+    })?;
+    if is_cancelled() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(CREATE_TORRENT_CANCELLED.to_string());
+    }
+    std::fs::rename(&tmp, target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!(
+            "Failed to write .torrent file to '{}': {e}",
+            target.display()
+        )
+    })
+}
 
 /// Create a real .torrent file from a source file or directory.
 pub fn build_torrent_file(
@@ -462,15 +492,16 @@ pub fn build_torrent_file(
         is_private,
         comment,
         created_by,
-        &AtomicBool::new(false),
+        &|| false,
     )
 }
 
-/// Same as [`build_torrent_file`], but `cancel` is checked before every piece is
-/// read and hashed. When it is set the job returns `Err(CREATE_TORRENT_CANCELLED)`
-/// before anything is written: the .torrent file is only created after all
-/// hashing succeeded, so a cancelled job leaves no partial output and never
-/// touches an existing file of the same name.
+/// Same as [`build_torrent_file`], but `is_cancelled` is asked before every piece
+/// is read and hashed, and once more right before the file is put in place.
+/// When it answers true the job returns `Err(CREATE_TORRENT_CANCELLED)`; the
+/// .torrent file is only created after all hashing succeeded, so a cancelled
+/// job leaves no partial output and never touches an existing file of the same
+/// name.
 #[allow(clippy::too_many_arguments)]
 pub fn build_torrent_file_cancellable(
     source: &Path,
@@ -480,10 +511,10 @@ pub fn build_torrent_file_cancellable(
     is_private: bool,
     comment: &str,
     created_by: &str,
-    cancel: &AtomicBool,
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let check_cancel = || {
-        if cancel.load(Ordering::Relaxed) {
+        if is_cancelled() {
             Err(CREATE_TORRENT_CANCELLED.to_string())
         } else {
             Ok(())
@@ -686,12 +717,7 @@ pub fn build_torrent_file_cancellable(
         output_dir_or_file.to_path_buf()
     };
 
-    std::fs::write(&target_file_path, &bencode_bytes).map_err(|e| {
-        format!(
-            "Failed to write .torrent file to '{}': {e}",
-            target_file_path.display()
-        )
-    })?;
+    write_unless_cancelled(&target_file_path, &bencode_bytes, is_cancelled)?;
 
     Ok(target_file_path)
 }
@@ -699,6 +725,7 @@ pub fn build_torrent_file_cancellable(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TmpDir(PathBuf);
     impl TmpDir {
@@ -733,7 +760,6 @@ mod tests {
         let existing = out.join("movie.bin.torrent");
         std::fs::write(&existing, b"previous torrent").unwrap();
 
-        let cancel = AtomicBool::new(true);
         let err = build_torrent_file_cancellable(
             &src,
             &out,
@@ -742,7 +768,7 @@ mod tests {
             true,
             "",
             "t",
-            &cancel,
+            &|| true,
         )
         .unwrap_err();
         assert_eq!(err, CREATE_TORRENT_CANCELLED);
@@ -762,11 +788,72 @@ mod tests {
         std::fs::write(src.join("a.bin"), vec![1u8; 70_000]).unwrap();
         std::fs::write(src.join("b.bin"), vec![2u8; 70_000]).unwrap();
         let out = dir.path().join("out");
-        let cancel = AtomicBool::new(true);
-        let err = build_torrent_file_cancellable(&src, &out, 16, &[], true, "", "t", &cancel)
+        let err = build_torrent_file_cancellable(&src, &out, 16, &[], true, "", "t", &|| true)
             .unwrap_err();
         assert_eq!(err, CREATE_TORRENT_CANCELLED);
         assert!(!out.exists() || std::fs::read_dir(&out).unwrap().next().is_none());
+    }
+
+    /// A cancel that arrives while hashing is already under way (not one that
+    /// was set before the job started) must stop it at the next piece.
+    #[test]
+    fn cancel_during_hashing_stops_at_the_next_piece_for_files_and_directories() {
+        let dir = TmpDir::new();
+        let file = dir.path().join("movie.bin");
+        std::fs::write(&file, vec![5u8; 16 * 1024 * 8]).unwrap(); // 8 pieces of 16 KiB
+        let pack = dir.path().join("pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(pack.join("a.bin"), vec![1u8; 16 * 1024 * 4]).unwrap();
+        std::fs::write(pack.join("b.bin"), vec![2u8; 16 * 1024 * 4]).unwrap();
+
+        for (src, name) in [(&file, "out-file"), (&pack, "out-dir")] {
+            let out = dir.path().join(name);
+            let asked = AtomicUsize::new(0);
+            // Never cancelled: the answer is requested at least once per piece.
+            build_torrent_file_cancellable(src, &out, 16, &[], true, "", "t", &|| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                false
+            })
+            .unwrap();
+            assert!(
+                asked.load(Ordering::Relaxed) >= 8,
+                "{name}: checked {} times for 8 pieces",
+                asked.load(Ordering::Relaxed)
+            );
+
+            // Cancelled on the 3rd question: hashing stops there, nothing is written.
+            let out2 = dir.path().join(format!("{name}-cancelled"));
+            let asked = AtomicUsize::new(0);
+            let err = build_torrent_file_cancellable(src, &out2, 16, &[], true, "", "t", &|| {
+                asked.fetch_add(1, Ordering::Relaxed) + 1 >= 3
+            })
+            .unwrap_err();
+            assert_eq!(err, CREATE_TORRENT_CANCELLED);
+            assert_eq!(asked.load(Ordering::Relaxed), 3, "{name}: stopped at once");
+            assert!(!out2.exists() || std::fs::read_dir(&out2).unwrap().next().is_none());
+        }
+    }
+
+    #[test]
+    fn cancel_while_the_file_is_written_leaves_an_existing_torrent_untouched() {
+        let dir = TmpDir::new();
+        let target = dir.path().join("movie.torrent");
+        std::fs::write(&target, b"previous torrent").unwrap();
+
+        // The cancel arrives after the bytes were written to the temp file.
+        let err = write_unless_cancelled(&target, b"new torrent", &|| true).unwrap_err();
+        assert_eq!(err, CREATE_TORRENT_CANCELLED);
+        assert_eq!(std::fs::read(&target).unwrap(), b"previous torrent");
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 1, "temp file removed: {left:?}");
+
+        // Not cancelled: the file is replaced.
+        write_unless_cancelled(&target, b"new torrent", &|| false).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new torrent");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -785,7 +872,7 @@ mod tests {
             true,
             "c",
             "t",
-            &AtomicBool::new(false),
+            &|| false,
         )
         .unwrap();
         let pa = ParsedTorrent::parse_bytes(&std::fs::read(a).unwrap()).unwrap();

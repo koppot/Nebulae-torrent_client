@@ -1947,12 +1947,19 @@ pub async fn rename_torrent_folder(
 pub struct CreateTorrentJob(Arc<Mutex<Option<Arc<AtomicBool>>>>);
 
 /// Clears the job slot when the command ends, however it ends (done, failed,
-/// cancelled, or the future dropped).
-pub struct CreateTorrentJobGuard(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+/// cancelled, or the future dropped). It also raises the cancel flag: a
+/// blocking worker cannot be aborted, so when the command future is dropped
+/// while the worker still hashes, the worker must stop on its own instead of
+/// finishing a job nobody waits for.
+pub struct CreateTorrentJobGuard {
+    slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    flag: Arc<AtomicBool>,
+}
 
 impl Drop for CreateTorrentJobGuard {
     fn drop(&mut self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.flag.store(true, Ordering::Relaxed);
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -1964,7 +1971,13 @@ impl CreateTorrentJob {
         }
         let flag = Arc::new(AtomicBool::new(false));
         *slot = Some(flag.clone());
-        Ok((flag, CreateTorrentJobGuard(self.0.clone())))
+        Ok((
+            flag.clone(),
+            CreateTorrentJobGuard {
+                slot: self.0.clone(),
+                flag,
+            },
+        ))
     }
 
     /// True when a job was running and has been asked to stop.
@@ -2024,6 +2037,10 @@ pub async fn create_torrent_file(
         return Err("Please enter torrent tracker URL".to_string());
     }
 
+    // The job is registered before any slow step (the directory scan for the
+    // automatic piece size counts), so a reopened dialog or a Cancel sees it.
+    let (cancel, _job_guard) = job.start()?;
+
     let out_dir = if params.output_path.trim().is_empty() {
         dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."))
     } else {
@@ -2034,22 +2051,23 @@ pub async fn create_torrent_file(
     let source_clone = source.clone();
     let out_dir_clone = out_dir.clone();
     let trackers_for_build = trackers_clean.clone();
+    let cancel_for_build = cancel.clone();
 
-    let piece_size_kib = if params.piece_size_kib == 0 {
-        let total_bytes: u64 = if source.is_file() {
-            std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0)
-        } else {
-            crate::engine::mock::scan_directory_files(&source)
-                .map(|files| files.iter().map(|f| f.size_bytes).sum())
-                .unwrap_or(0)
-        };
-        recommended_piece_size_bytes(total_bytes) / 1024
-    } else {
-        params.piece_size_kib
-    };
-
-    let (cancel, _job_guard) = job.start()?;
     let target_file = tokio::task::spawn_blocking(move || {
+        let piece_size_kib = if params_clone.piece_size_kib == 0 {
+            let total_bytes: u64 = if source_clone.is_file() {
+                std::fs::metadata(&source_clone)
+                    .map(|m| m.len())
+                    .unwrap_or(0)
+            } else {
+                crate::engine::mock::scan_directory_files(&source_clone)
+                    .map(|files| files.iter().map(|f| f.size_bytes).sum())
+                    .unwrap_or(0)
+            };
+            recommended_piece_size_bytes(total_bytes) / 1024
+        } else {
+            params_clone.piece_size_kib
+        };
         crate::engine::metainfo::build_torrent_file_cancellable(
             &source_clone,
             &out_dir_clone,
@@ -2058,7 +2076,7 @@ pub async fn create_torrent_file(
             true, // private: 1 stays mandatory for created torrents per private-tracker security constraint
             &params_clone.comment,
             &torrent_creator_identity(),
-            &cancel,
+            &|| cancel_for_build.load(Ordering::Relaxed),
         )
     })
     .await
@@ -2066,7 +2084,9 @@ pub async fn create_torrent_file(
 
     let target_file_str = target_file.to_string_lossy().to_string();
 
-    if params.start_seeding {
+    // A cancel that came after the final check cannot undo the finished file,
+    // but a cancelled job must not go on to add the torrent to the engine.
+    if params.start_seeding && !cancel.load(Ordering::Relaxed) {
         let parent = source.parent().map(|p| p.to_string_lossy().to_string());
         let _ = engine.add_torrent(&target_file_str, parent.as_deref());
     }
@@ -2626,6 +2646,7 @@ mod tests {
         assert!(!job.cancel(), "nothing to cancel when idle");
 
         let (flag, guard) = job.start().unwrap();
+        let worker_view = flag.clone();
         assert!(
             job.is_running(),
             "a reopened dialog must see the job running"
@@ -2640,6 +2661,10 @@ mod tests {
 
         drop(guard); // done, failed, cancelled or future dropped
         assert!(!job.is_running());
+        assert!(
+            worker_view.load(Ordering::Relaxed),
+            "a worker that outlives a dropped command future is told to stop"
+        );
         let (flag2, _g) = job.start().unwrap();
         assert!(
             !flag2.load(Ordering::Relaxed),
