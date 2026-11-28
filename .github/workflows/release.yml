@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       build_record:
-        description: 'Build record JSON for that SHA (see scripts/verify-release-provenance.py): fresh clone, empty git status before and after, all gates passed, no waivers, UNVERIFIED items confirmed in writing.'
+        description: 'Build record JSON for that SHA: sha, fresh_clone true, git_status_before and git_status_after empty, gates (baseline_comparison and package_manifest included) all passed, no waivers, every UNVERIFIED item confirmed in writing.'
         required: true
         type: string
 
