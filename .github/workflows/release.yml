@@ -10,6 +10,22 @@ on:
         description: 'Release Tag (e.g. v0.9.0)'
         required: false
         default: 'v0.9.0'
+      approved_sha:
+        description: 'Approved full 40-character commit SHA. Must be the commit this run builds; every asset must embed <SHA>-clean.'
+        required: true
+        type: string
+      build_record:
+        description: 'Build record JSON for that SHA (see scripts/verify-release-provenance.py): fresh clone, empty git status before and after, all gates passed, no waivers, UNVERIFIED items confirmed in writing.'
+        required: true
+        type: string
+
+# Provenance gate (scripts/verify-release-provenance.py). Every step that creates
+# or edits a release, uploads a release asset or publishes latest.json runs the
+# gate first and fails closed. The inputs reach the script through the
+# environment only, never through shell text.
+env:
+  APPROVED_SHA: ${{ github.event.inputs.approved_sha }}
+  BUILD_RECORD_JSON: ${{ github.event.inputs.build_record }}
 
 jobs:
   # Create the release FIRST with exactly one canonical body. The per-platform
@@ -21,6 +37,13 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository (for the provenance gate)
+        uses: actions/checkout@v4
+
+      - name: Provenance gate - approved SHA, checked-out HEAD and build record
+        run: |
+          python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --record-only --require-head
+
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -567,7 +590,8 @@ jobs:
               UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_SIG")
             fi
 
-            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber || true
+            python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
           fi
 
       - name: Prepare and upload named artifact (Windows)
@@ -600,6 +624,12 @@ jobs:
               "These are beta builds: SmartScreen will warn on first run. Verify downloads against SHA256SUMS.txt."
             ) | Out-File -FilePath 'WINDOWS-SIGNING-STATUS.txt' -Encoding utf8
           }
+
+          # Provenance gate: nothing below uploads until the final installer and binary
+          # both embed <approved SHA>-clean.
+          $gateAssets = @('Nebulae-Setup-x64.exe', 'nebulae.exe') | Where-Object { Test-Path $_ }
+          python scripts/verify-release-provenance.py --sha $env:APPROVED_SHA --record-env BUILD_RECORD_JSON --require-head @gateAssets
+          if ($LASTEXITCODE -ne 0) { throw "Provenance gate FAILED - nothing is uploaded." }
 
           # SHA-256 checksums are always generated from the FINAL (signed when enabled) files.
           foreach ($name in @('Nebulae-Setup-x64.exe', 'nebulae.exe')) {
@@ -743,7 +773,8 @@ jobs:
 
           if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then
             echo "Uploading Linux release artifacts to $TAG: ${UPLOAD_FILES[*]}"
-            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber || true
+            python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
           fi
 
       - name: Upload workflow artifact
@@ -847,6 +878,13 @@ jobs:
         with:
           path: artifacts
 
+      - name: Provenance gate - every downloaded asset, before SHA256SUMS.txt and latest.json
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full squashfs-tools
+          mapfile -d '' ASSETS < <(find artifacts -type f -print0)
+          python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${ASSETS[@]}"
+
       - name: Generate unified SHA256SUMS and attach to release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -858,7 +896,7 @@ jobs:
           sha256sum * > ../SHA256SUMS.txt
           cd ..
           cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --clobber || true
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
 
       - name: Generate latest.json updater manifest and attach to release
         env:
@@ -931,7 +969,7 @@ jobs:
           print("Generated latest.json:")
           print(json.dumps(manifest, indent=2))
           '
-          gh release upload "$TAG" latest.json --clobber || true
+          gh release upload "$TAG" latest.json --clobber
 
       - name: Broadcast release announcement on Discord
         env:
