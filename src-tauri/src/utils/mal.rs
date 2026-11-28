@@ -62,6 +62,16 @@ struct MalSearchItem {
     node: MalAnimeResponse,
 }
 
+/// ASI-38: an empty or whitespace title must never reach the provider.
+fn non_empty_query(title: &str) -> Option<&str> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
 /// Fetch anime poster and metadata from MyAnimeList
 /// Returns None if no match or API unavailable
 pub fn fetch_anime_poster(
@@ -69,6 +79,12 @@ pub fn fetch_anime_poster(
     lookup_key: &str,
     title: &str,
 ) -> Result<Option<PathBuf>, String> {
+    // ASI-38: an empty or whitespace title must never reach the provider.
+    let title = match non_empty_query(title) {
+        Some(query) => query,
+        None => return Ok(None),
+    };
+
     let cache_key = format!("mal_poster:{}", lookup_key.to_lowercase());
 
     // Check cache first with anti-contamination guard
@@ -102,7 +118,15 @@ pub fn fetch_anime_poster(
         .map_err(|e| format!("MAL search request: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("MAL search returned {}", resp.status()));
+        let status = resp.status();
+        // ASI-38: MAL answers an empty or unusable query with 400 Bad
+        // Request; that is a normal no-match outcome, not an error worth an
+        // error-level log line per poll.
+        if status.as_u16() == 400 {
+            debug!("[mal] search returned {status}; treating as no match");
+            return Ok(None);
+        }
+        return Err(format!("MAL search returned {status}"));
     }
 
     let search_result: MalSearchResponse = resp.json().map_err(|e| format!("MAL parse: {e}"))?;
@@ -262,4 +286,22 @@ pub fn search_mal_multi(query: &str, limit: usize) -> Result<Vec<MalSearchEntry>
         .collect();
 
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_title_never_reaches_the_provider() {
+        // ASI-38: an empty or whitespace title must never be sent to MAL,
+        // whose API answers an empty q with 400 Bad Request.
+        assert!(non_empty_query("").is_none());
+        assert!(non_empty_query("   \t\n ").is_none());
+        assert_eq!(non_empty_query("  Fuuka  "), Some("Fuuka"));
+        // End to end: the guard fires before any client is built.
+        let db = crate::db::Database::new(std::path::Path::new(":memory:")).unwrap();
+        assert!(fetch_anime_poster(&db, "k1", "").unwrap().is_none());
+        assert!(fetch_anime_poster(&db, "k2", "   \t ").unwrap().is_none());
+    }
 }
