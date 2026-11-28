@@ -369,8 +369,30 @@ Function PageLeaveReinstall
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       ExecWait '$R1' $0
     ${Else}
+      ; Older builds wrote InstallLocation with literal quotes, so strip them
+      ; before any value is used as a path or appended after `_?=`
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+      Push $4
+      Call StripQuotes
+      Pop $4
+      ${If} $4 == ""
+        ReadRegStr $4 SHCTX "${UNINSTKEY}" "InstallLocation"
+        Push $4
+        Call StripQuotes
+        Pop $4
+      ${EndIf}
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
+      Push $R1
+      Call StripQuotes
+      Pop $R2
+      ${IfNot} ${FileExists} "$R2"
+        ; The registered uninstaller is gone, so the uninstall entry is stale.
+        ; Remove only that Nebulae entry and install over whatever is left.
+        BringToFront
+        MessageBox MB_ICONINFORMATION|MB_OK "The previous Nebulae uninstaller was not found ($R2). The stale uninstall entry will be removed and the installation will continue." /SD IDOK
+        Call RemoveStaleUninstallEntry
+        Goto reinst_done
+      ${EndIf}
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
@@ -391,7 +413,15 @@ Function PageLeaveReinstall
 
       ; User cancelled NSIS uninstaller? return to select un/reinstall page
       ${If} $0 = 1
+      ${AndIfNot} ${Silent}
         Abort
+      ${EndIf}
+
+      ; The NSIS uninstaller failed: tell the user and keep installing over it
+      ${If} $WixMode = 0
+      ${AndIf} $0 <> 0
+        MessageBox MB_ICONEXCLAMATION|MB_OK "The previous Nebulae uninstaller did not finish (exit code $0). The installation will continue over the existing files." /SD IDOK
+        Goto reinst_done
       ${EndIf}
 
       ; Other errors? show generic error message and return to select un/reinstall page
@@ -948,8 +978,30 @@ SectionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  Push $4
+  Call StripQuotes
+  Pop $4
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
+FunctionEnd
+
+; Removes one leading and one trailing literal double quote from the value on the stack.
+Function StripQuotes
+  Exch $0
+  Push $1
+  StrCpy $1 $0 1
+  StrCmp $1 '"' 0 +2
+    StrCpy $0 $0 "" 1
+  StrCpy $1 $0 1 -1
+  StrCmp $1 '"' 0 +2
+    StrCpy $0 $0 -1
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Deletes only this product's Add/Remove Programs entry.
+Function RemoveStaleUninstallEntry
+  DeleteRegKey SHCTX "${UNINSTKEY}"
 FunctionEnd
 
 Function Skip
