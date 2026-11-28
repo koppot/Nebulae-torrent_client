@@ -174,6 +174,36 @@ class WindowsCandidate(unittest.TestCase):
         self.assertEqual(up["with"]["if-no-files-found"], "error")
         self.assertNotIn("if-no-files-found: warn", self.text)
 
+class DeliveredPackage(unittest.TestCase):
+    """scripts/verify-delivered-package.sh: post-delivery gate."""
+
+    SCRIPT = ROOT / "scripts" / "verify-delivered-package.sh"
+
+    def run_script(self, *args):
+        return subprocess.run(["bash", str(self.SCRIPT), *args],
+                              capture_output=True, text=True, timeout=30)
+
+    def test_missing_arguments_are_refused_with_a_usage_message(self):
+        for args in ((), ("a.dmg",), ("a.dmg", "b.tar.gz"), ("a.dmg", "b.tar.gz", "c" * 40)):
+            r = self.run_script(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("usage:", r.stderr + r.stdout, args)
+
+    def test_no_stale_default_path_remains(self):
+        body = self.SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("/Users/dev", body)
+        self.assertNotIn("Nebulae-0.2.5", body)
+        for n in (1, 2, 3, 4):
+            self.assertIn(f"${{{n}:?usage:", body)
+
+    def test_the_provenance_gate_runs_on_the_app_binaries_and_the_updater_tarball(self):
+        body = self.SCRIPT.read_text(encoding="utf-8")
+        gate = body.index('verify-release-provenance.py" --sha "$APPROVED_SHA" --record "$BUILD_RECORD"')
+        banner = body.index("ALL POST-DELIVERY VERIFICATION GATE CHECKS PASSED")
+        self.assertLess(gate, banner)
+        self.assertIn('"${PROV_BINS[@]}" "$UPDATER_PATH"', body)
+        self.assertIn('|| fail "Release provenance gate failed for $APPROVED_SHA"', body)
+
 
 if __name__ == "__main__":
     unittest.main()
