@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify-macos-app.sh APP
+# scripts/verify-macos-app.sh APP [--expect-arch arm64|x86_64]
 #
 # Final check of a built Nebulae.app, before it is packaged or installed. It fails
 # when the bundle depends on the machine that built it or differs from what the
@@ -24,6 +24,8 @@
 #   4. The VLC runtime and the Transmission libraries inside the app are exactly
 #      the files recorded in build-manifest.json and bundled-libraries.json when
 #      they were staged: same hashes, nothing missing, nothing extra.
+#   5. With --expect-arch, every Mach-O file in the app is that one architecture
+#      (scripts/check-macos-app-arch.sh). The x86_64 release leg passes it.
 #
 # Exit status 0 when everything passes, 1 otherwise; all failures are listed.
 set -euo pipefail
@@ -31,7 +33,19 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="${1:-}"
 fail() { echo "ERROR: $*" >&2; exit 1; }
-[ -n "$APP" ] || fail "usage: verify-macos-app.sh /path/to/Nebulae.app"
+[ -n "$APP" ] || fail "usage: verify-macos-app.sh /path/to/Nebulae.app [--expect-arch arm64|x86_64]"
+shift
+EXPECT_ARCH=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --expect-arch)
+            [ "$#" -ge 2 ] || fail "--expect-arch needs a value"
+            EXPECT_ARCH="$2"
+            case "$EXPECT_ARCH" in arm64|x86_64) ;; *) fail "--expect-arch must be arm64 or x86_64, not '$EXPECT_ARCH'" ;; esac
+            shift 2 ;;
+        *) fail "unknown argument: $1" ;;
+    esac
+done
 [ -d "$APP/Contents/MacOS" ] || fail "$APP is not an application bundle"
 APP="$(cd "$APP" && pwd)"
 RES="$APP/Contents/Resources/resources"
@@ -45,6 +59,16 @@ esac
 
 status=0
 echo "=== Verifying $APP ($APP_ARCHS) ==="
+
+if [ -n "$EXPECT_ARCH" ]; then
+    echo "--- Architecture of every Mach-O file (expected $EXPECT_ARCH only)"
+    if bash "$SCRIPT_DIR/check-macos-app-arch.sh" "$APP" "$EXPECT_ARCH"; then
+        :
+    else
+        echo "FAIL: not every Mach-O file is $EXPECT_ARCH only (above)"
+        status=1
+    fi
+fi
 
 echo "--- Finder and AppleDouble files"
 LITTER="$(find "$APP" \( -name .DS_Store -o -name '._*' \) -print)"

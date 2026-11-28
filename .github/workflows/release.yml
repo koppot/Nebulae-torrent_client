@@ -417,15 +417,20 @@ jobs:
       # identity is configured here, so tauri build leaves the bundle itself
       # unsealed; the script reports that as a note, it is not a failure. The
       # x86_64 leg runs on an arm64 runner and bundles helpers built for the
-      # runner, so its findings are reported but do not stop the release (see
-      # scripts/bundle-macos-vlc.sh).
+      # runner (see scripts/bundle-macos-vlc.sh). This step is BLOCKING for both
+      # legs. For the x86_64 leg it passes --expect-arch x86_64, and every
+      # Mach-O file in the app must then be x86_64 only. That fails today, which
+      # deliberately blocks an Intel release until an Intel build path exists.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
-        continue-on-error: ${{ matrix.target != 'aarch64-apple-darwin' }}
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
-          ./scripts/verify-macos-app.sh "$APP_DIR"
+          ARCH_ARGS=()
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_ARGS=(--expect-arch x86_64)
+          fi
+          ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
 
       # --- Windows code signing (provider-neutral gate) --------------------------
       # WINDOWS_SIGN_PROVIDER selects the provider. Unset/'none'/'unsigned' skips

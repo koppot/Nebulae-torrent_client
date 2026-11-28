@@ -364,7 +364,11 @@ jobs:
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
-          ./scripts/verify-macos-app.sh "$APP_DIR"
+          ARCH_ARGS=()
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_ARGS=(--expect-arch x86_64)
+          fi
+          ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
 
       - name: Verify clean worktree after the build (L-064 b)
         shell: bash
