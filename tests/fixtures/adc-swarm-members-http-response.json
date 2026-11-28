@@ -1,0 +1,49 @@
+{
+  "matches": [
+    {
+      "ip": "203.0.113.17",
+      "port": 51413,
+      "username": "synthetic-member-one",
+      "user_id": 7,
+      "profile_url": "https://asiandvdclub.org/user/7",
+      "ratio": 1.5,
+      "uploaded_bytes": 3000000000,
+      "downloaded_bytes": 2000000000,
+      "bonus_points": 2.5,
+      "avatar_url": null
+    },
+    {
+      "ip": "198.51.100.9",
+      "port": 6881,
+      "username": "synthetic-member-two",
+      "user_id": 42,
+      "profile_url": "https://asiandvdclub.org/profile/42",
+      "ratio": 0.25,
+      "uploaded_bytes": 1000,
+      "downloaded_bytes": 4000,
+      "bonus_points": 0.5
+    },
+    {
+      "ip": "2001:db8::5",
+      "port": 51414,
+      "username": "synthetic-member-three",
+      "user_id": 99,
+      "profile_url": "",
+      "ratio": 12.5,
+      "uploaded_bytes": 120000000000,
+      "downloaded_bytes": 10000000000,
+      "bonus_points": 1500.5
+    },
+    {
+      "ip": "192.0.2.77",
+      "port": 51413,
+      "username": "not-requested-member",
+      "user_id": 5,
+      "profile_url": "https://asiandvdclub.org/profile/5",
+      "ratio": 1.5,
+      "uploaded_bytes": 1,
+      "downloaded_bytes": 1,
+      "bonus_points": 0.5
+    }
+  ]
+}

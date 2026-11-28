@@ -1343,4 +1343,117 @@ mod tests {
             Some("8")
         );
     }
+
+    const SYNTHETIC_HTTP_RESPONSE: &str =
+        include_str!("../../../tests/fixtures/adc-swarm-members-http-response.json");
+    const SYNTHETIC_IPC_RESULT: &str =
+        include_str!("../../../tests/fixtures/adc-swarm-members-ipc-result.json");
+
+    #[test]
+    fn synthetic_adc_response_names_reach_the_ipc_payload_the_peers_view_reads() {
+        // The HTTP body is synthetic: it has the shape SwarmMember accepts, it is
+        // not a recording of the live ADC endpoint. Parsing and serialisation are
+        // the production code path.
+        let (endpoint, request_task) =
+            start_mock_swarm_endpoint(SYNTHETIC_HTTP_RESPONSE.to_string());
+        let peers = vec![
+            PeerAddr {
+                ip: "203.0.113.17".into(),
+                port: 51413,
+            },
+            PeerAddr {
+                ip: "198.51.100.9".into(),
+                port: 6881,
+            },
+            PeerAddr {
+                ip: "2001:db8::5".into(),
+                port: 51414,
+            },
+        ];
+
+        let result = request_swarm_members(
+            SYNTHETIC_INFO_HASH,
+            &peers,
+            SYNTHETIC_SWARM_PASSKEY,
+            &endpoint,
+        );
+        let _ = request_task.join().expect("mock server completed");
+
+        assert_eq!(result.status, "matched");
+        // adc_swarm_members later drops the unrequested fourth address; the raw
+        // parse keeps every entry.
+        assert_eq!(result.matches.len(), 4);
+        let usernames: Vec<&str> = result.matches.iter().map(|m| m.username.as_str()).collect();
+        assert_eq!(
+            usernames,
+            [
+                "synthetic-member-one",
+                "synthetic-member-two",
+                "synthetic-member-three",
+                "not-requested-member"
+            ]
+        );
+
+        // Same stamp the command applies before returning matches to the WebView.
+        let expected: serde_json::Value = serde_json::from_str(SYNTHETIC_IPC_RESULT).unwrap();
+        let mut matches = result.matches;
+        matches.truncate(3);
+        for member in &mut matches {
+            member.matched_at_epoch_ms = Some(1_760_000_000_000);
+        }
+        let ipc = SwarmMembersResult {
+            status: "matched".into(),
+            supported: true,
+            matches,
+            error: None,
+            from_cache_only: false,
+        };
+        assert_eq!(serde_json::to_value(&ipc).unwrap(), expected);
+    }
+
+    #[test]
+    fn synthetic_adc_members_survive_the_persistent_cache_with_their_names() {
+        let (endpoint, request_task) =
+            start_mock_swarm_endpoint(SYNTHETIC_HTTP_RESPONSE.to_string());
+        let result =
+            request_swarm_members(SYNTHETIC_INFO_HASH, &[], SYNTHETIC_SWARM_PASSKEY, &endpoint);
+        let _ = request_task.join().expect("mock server completed");
+
+        let db = memory_db();
+        db.save_cached_adc_members(3, SYNTHETIC_INFO_HASH, &result.matches)
+            .unwrap();
+        let peers = vec![
+            PeerAddr {
+                ip: "203.0.113.17".into(),
+                port: 51413,
+            },
+            // Transmission may report an IPv4 peer in IPv4-mapped IPv6 form.
+            PeerAddr {
+                ip: "::ffff:198.51.100.9".into(),
+                port: 6881,
+            },
+            PeerAddr {
+                ip: "2001:db8::5".into(),
+                port: 51414,
+            },
+        ];
+        let cached = db
+            .get_cached_adc_members(3, SYNTHETIC_INFO_HASH, &peers)
+            .unwrap();
+        let mut names: Vec<String> = cached.into_iter().map(|m| m.username).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "synthetic-member-one",
+                "synthetic-member-three",
+                "synthetic-member-two"
+            ]
+        );
+        // A different account revision must not see these names.
+        assert!(db
+            .get_cached_adc_members(4, SYNTHETIC_INFO_HASH, &peers)
+            .unwrap()
+            .is_empty());
+    }
 }
