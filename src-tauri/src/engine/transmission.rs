@@ -1671,6 +1671,27 @@ fn persist_negotiated_port(db: &Arc<Database>, engine_dir: &Path, port: u16) {
     }
 }
 
+/// ASI-38: the list title is the first non-empty value after trimming among
+/// the user override, the provider title and the engine name. When all are
+/// empty it renders as "Unnamed torrent" plus the first 8 characters of the
+/// info hash when known, so an empty string never reaches the screen.
+fn resolve_display_title(
+    user_display_title: Option<&str>,
+    display_title: Option<&str>,
+    engine_name: &str,
+    info_hash: &str,
+) -> String {
+    for candidate in [user_display_title, display_title, Some(engine_name)] {
+        if let Some(title) = candidate.map(str::trim).filter(|t| !t.is_empty()) {
+            return title.to_string();
+        }
+    }
+    match info_hash.get(..8) {
+        Some(short) if !short.is_empty() => format!("Unnamed torrent {short}"),
+        _ => "Unnamed torrent".to_string(),
+    }
+}
+
 impl TransmissionTorrentEngine {
     pub fn new(
         paths: Arc<AppPaths>,
@@ -3091,10 +3112,12 @@ impl TransmissionTorrentEngine {
         let is_racing_applied = is_downloading && racing_now;
         let racing_mode = Some(is_racing_applied);
 
-        let display_name = meta
-            .and_then(|m| m.user_display_title.clone())
-            .or_else(|| meta.and_then(|m| m.display_title.clone()))
-            .unwrap_or_else(|| name.clone());
+        let display_name = resolve_display_title(
+            meta.and_then(|m| m.user_display_title.as_deref()),
+            meta.and_then(|m| m.display_title.as_deref()),
+            &name,
+            &info_hash,
+        );
 
         let poster_url = meta.and_then(|m| m.poster_path.clone());
 
@@ -4877,6 +4900,47 @@ fn add_torrent_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_title_prefers_first_non_empty_and_never_renders_empty() {
+        // ASI-38: first non-empty after trimming among user override,
+        // provider title and engine name.
+        assert_eq!(
+            resolve_display_title(Some("  User  "), Some("Provider"), "Engine", "h"),
+            "User"
+        );
+        assert_eq!(
+            resolve_display_title(Some("   "), Some(" Provider "), "Engine", "h"),
+            "Provider"
+        );
+        assert_eq!(
+            resolve_display_title(None, Some(""), " Engine ", "h"),
+            "Engine"
+        );
+        // The Gantz Remux screenshot case: empty stored override and provider
+        // title must never shadow a non-empty engine name.
+        assert_eq!(
+            resolve_display_title(Some(""), Some(""), "Gantz Remux", "h"),
+            "Gantz Remux"
+        );
+    }
+
+    #[test]
+    fn display_title_all_empty_renders_unnamed_with_hash_prefix() {
+        assert_eq!(
+            resolve_display_title(None, None, "", "0123456789abcdef"),
+            "Unnamed torrent 01234567"
+        );
+        assert_eq!(
+            resolve_display_title(Some(" "), Some("  "), "   ", "0123456789abcdef"),
+            "Unnamed torrent 01234567"
+        );
+        assert_eq!(resolve_display_title(None, None, "", ""), "Unnamed torrent");
+        assert_eq!(
+            resolve_display_title(None, None, "", "abc"),
+            "Unnamed torrent"
+        );
+    }
 
     #[test]
     fn port_test_parser_preserves_missing_and_malformed_results_as_unknown() {
