@@ -107,6 +107,73 @@ class CandidateBuild(unittest.TestCase):
         self.assertEqual(up["with"]["if-no-files-found"], "error")
         self.assertNotIn("if-no-files-found: warn", self.text)
 
+class WindowsCandidate(unittest.TestCase):
+    """windows-candidate.yml: unsigned NSIS candidate built on a Windows runner."""
+
+    def setUp(self):
+        self.doc = load("windows-candidate.yml")
+        self.text = text("windows-candidate.yml")
+        self.job = "windows-candidate"
+
+    def test_the_expected_sha_input_is_required_and_validated(self):
+        inputs = self.doc[True]["workflow_dispatch"]["inputs"]
+        self.assertTrue(inputs["expected_sha"]["required"])
+        self.assertIn("40-character", inputs["expected_sha"]["description"])
+        s = step(self.doc, self.job, "Require an exact 40-character source SHA")
+        self.assertIn("^[0-9a-f]{40}$", s["run"])
+        self.assertIn("exit 1", s["run"])
+
+    def test_the_checkout_is_the_requested_sha_and_clean(self):
+        names = step_names(self.doc, self.job)
+        want = names.index("Require an exact 40-character source SHA")
+        co = names.index("Checkout repository (exact SHA)")
+        verify = names.index("Verify the checkout is exactly the requested SHA and clean")
+        self.assertLess(want, co)
+        self.assertLess(co, verify)
+        self.assertEqual(step(self.doc, self.job, "Checkout repository (exact SHA)")["with"]["ref"],
+                         "${{ inputs.expected_sha }}")
+        run = step(self.doc, self.job, "Verify the checkout is exactly the requested SHA and clean")["run"]
+        self.assertIn('"$HEAD_SHA" != "${{ inputs.expected_sha }}"', run)
+        self.assertIn("git status --porcelain", run)
+        self.assertIn("exit 1", run)
+
+    def test_no_tracked_file_is_rewritten_so_the_build_id_stays_clean(self):
+        self.assertNotIn("rm -rf src-tauri/resources", self.text)
+        self.assertNotIn("createUpdaterArtifacts set to false", self.text)
+        s = step(self.doc, self.job, "Copy staged resources to src-tauri/resources")
+        self.assertIn('cp -r "$NEBULAE_STAGE/resources/." src-tauri/resources/', s["run"])
+        build = step(self.doc, self.job, "Build NSIS installer (Tauri bundler 2.10.2; builds Rust internally)")
+        lines = [ln for ln in build["run"].splitlines() if "pnpm tauri build" in ln]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("--config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'", lines[0])
+        self.assertNotIn("#", lines[0].split("--config")[0], "the --config override is commented out")
+
+    def test_the_tree_is_checked_clean_before_and_after_compilation(self):
+        names = step_names(self.doc, self.job)
+        before = names.index("Verify clean worktree before compilation (L-064 b)")
+        build = names.index("Build NSIS installer (Tauri bundler 2.10.2; builds Rust internally)")
+        after = names.index("Verify clean worktree after the build (L-064 b)")
+        self.assertLess(before, build)
+        self.assertLess(build, after)
+        for name in (names[before], names[after]):
+            run = step(self.doc, self.job, name)["run"]
+            self.assertIn("git status --porcelain", run)
+            self.assertIn("exit 1", run)
+
+    def test_the_embedded_build_id_is_checked_before_upload(self):
+        names = step_names(self.doc, self.job)
+        pre = names.index("Embedded build ID pre-check (L-064 a) and non-release marker")
+        upload = names.index("Upload candidate artifacts")
+        self.assertLess(pre, upload)
+        run = step(self.doc, self.job, "Embedded build ID pre-check (L-064 a) and non-release marker")["run"]
+        self.assertIn('python3 - scripts/verify-release-provenance.py "${{ inputs.expected_sha }}" artifacts/nebulae.exe', run)
+        self.assertIn("vrp.check_asset(asset, sha, errs)", run)
+        self.assertIn("sys.exit(1 if errs else 0)", run)
+        self.assertIn("NOT A RELEASE ASSET", run)
+        up = step(self.doc, self.job, "Upload candidate artifacts")
+        self.assertEqual(up["with"]["if-no-files-found"], "error")
+        self.assertNotIn("if-no-files-found: warn", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

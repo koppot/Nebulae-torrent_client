@@ -18,6 +18,10 @@ name: Windows Candidate Build
 on:
   workflow_dispatch:
     inputs:
+      expected_sha:
+        description: 'Exact 40-character SHA of the agreed candidate; the checkout must resolve to it'
+        required: true
+        type: string
       patched_vlc_url:
         description: 'URL to pre-built patched VLC tarball (e.g. patched-vlc-win64-3.0.23-complete.tar.xz; stages stock VLC if empty)'
         required: false
@@ -48,8 +52,35 @@ jobs:
       NEBULAE_STAGE: C:\nebulae-stage
 
     steps:
-      - name: Checkout repository
+      - name: Require an exact 40-character source SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          if ! printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::expected_sha must be the exact 40-character lowercase SHA of the agreed candidate"
+            exit 1
+          fi
+
+      - name: Checkout repository (exact SHA)
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_sha }}
+
+      - name: Verify the checkout is exactly the requested SHA and clean
+        shell: bash
+        run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "${{ inputs.expected_sha }}" ]; then
+            echo "::error::checked out $HEAD_SHA, expected ${{ inputs.expected_sha }}"
+            exit 1
+          fi
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::fresh checkout is not clean"
+            exit 1
+          fi
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -147,27 +178,36 @@ jobs:
       - name: Copy staged resources to src-tauri/resources
         shell: bash
         run: |
-          rm -rf src-tauri/resources
-          cp -r "$NEBULAE_STAGE/resources" src-tauri/resources
+          # Overlay, never rm -rf: src-tauri/resources holds tracked .gitkeep
+          # files, and deleting them makes the build ID <sha>-dirty.
+          cp -r "$NEBULAE_STAGE/resources/." src-tauri/resources/
 
-      - name: Disable updater artifacts for candidate (no signing key available)
+      - name: Verify clean worktree before compilation (L-064 b)
         shell: bash
         run: |
-          python3 << 'EOF'
-          import json
-          p = 'src-tauri/tauri.conf.json'
-          d = json.load(open(p))
-          d['bundle']['createUpdaterArtifacts'] = False
-          with open(p, 'w') as f:
-              json.dump(d, f, indent=2)
-              f.write('\n')
-          print('createUpdaterArtifacts set to false for candidate build')
-          EOF
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::worktree is not clean before compilation; the build ID would not be <sha>-clean"
+            exit 1
+          fi
 
+      # createUpdaterArtifacts is overridden on the command line because editing
+      # tauri.conf.json would make the build ID <sha>-dirty (no signing key here).
       - name: Build NSIS installer (Tauri bundler 2.10.2; builds Rust internally)
         shell: bash
         run: |
-          pnpm tauri build --bundles nsis
+          pnpm tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Verify clean worktree after the build (L-064 b)
+        shell: bash
+        run: |
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::worktree is not clean after the build; this output cannot carry a <sha>-clean build ID"
+            exit 1
+          fi
 
       - name: Locate packaged nebulae.exe and record source identity
         shell: bash
@@ -279,6 +319,29 @@ jobs:
           # Aggregate SHA256SUMS (no || true — fail if missing).
           (cd artifacts && sha256sum Nebulae-Setup-x64.exe nebulae.exe > SHA256SUMS.txt)
 
+      - name: Embedded build ID pre-check (L-064 a) and non-release marker
+        shell: bash
+        run: |
+          python3 - scripts/verify-release-provenance.py "${{ inputs.expected_sha }}" artifacts/nebulae.exe <<'PY'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("vrp", sys.argv[1])
+          vrp = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(vrp)
+          sha, errs = sys.argv[2], []
+          for asset in sys.argv[3:]:
+              vrp.check_asset(asset, sha, errs)
+          for e in errs:
+              print("FAIL", e)
+          sys.exit(1 if errs else 0)
+          PY
+          {
+            echo "NOT A RELEASE ASSET. Unsigned workflow artifact for agent verification only."
+            echo "source sha: ${{ inputs.expected_sha }}"
+            echo "embedded build ID <sha>-clean verified in: nebulae.exe"
+            echo "NOT checked here: the NSIS installer container (verify its extracted payload), gates incl. baseline comparison and package manifest (c), UNVERIFIED items (d)."
+            echo "Publishing requires scripts/verify-release-provenance.py to pass with a complete build record."
+          } > artifacts/NOT-A-RELEASE-ASSET.txt
+
       - name: Upload candidate artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -286,4 +349,5 @@ jobs:
           path: |
             artifacts/**
             candidate-source.txt
+          if-no-files-found: error
           retention-days: 14
