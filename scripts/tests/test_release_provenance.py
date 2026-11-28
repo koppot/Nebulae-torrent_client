@@ -150,6 +150,30 @@ class T(unittest.TestCase):
             empty.write_bytes(cpio_newc([("usr/share/doc", b"x")]))
             self.assertTrue(any("no Nebulae binary found" in e for e in vrp.verify(SHA, [str(empty)], GOOD)))
 
+    def test_bare_platform_binary_asset_is_judged_by_its_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            good = Path(d) / "nebulae-linux-x86_64"
+            good.write_bytes(b"ELF" + CLEAN)
+            self.assertEqual(vrp.verify(SHA, [str(good)], GOOD), [])
+            bad = Path(d) / "nebulae.exe"
+            bad.write_bytes(b"MZ" + (SHA + "-dirty").encode())
+            self.assertTrue(any("-dirty" in e for e in vrp.verify(SHA, [str(bad)], GOOD)))
+
+    @unittest.skipUnless(HAVE_7Z and HAVE_HDIUTIL, "needs 7z and macOS hdiutil")
+    def test_dmg_is_also_readable_through_7z_off_macos(self):
+        # 7z opens a dmg to an inner .hfs image, which is a second container
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "src" / "Nebulae.app" / "Contents" / "MacOS"
+            src.mkdir(parents=True)
+            (src / "nebulae").write_bytes(b"\xcf\xfa" + (SHA + "-dirty").encode())
+            # the real asset name: it starts like the binary's name but is a dmg, not a bare binary
+            dmg = Path(d) / "Nebulae-macOS-arm64.dmg"
+            subprocess.run(["hdiutil", "create", "-quiet", "-srcfolder", str(src.parents[2]),
+                            "-fs", "HFS+", "-format", "UDZO", str(dmg)], check=True)
+            with mock.patch.object(vrp.sys, "platform", "linux"):
+                errs = vrp.verify(SHA, [str(dmg)], GOOD)
+            self.assertTrue(any("-dirty" in e for e in errs), errs)
+
     def test_missing_7z_fails_closed(self):
         with tempfile.TemporaryDirectory() as d:
             exe = Path(d) / "Nebulae-Setup-x64.exe"

@@ -37,15 +37,17 @@ from pathlib import Path
 # The product binary only. A wider pattern (nebulae-*) also matched the installer
 # "Nebulae-Setup-x64.exe" and judged its compressed bytes as if it were the binary.
 BIN_RE = re.compile(r"^nebulae(\.exe)?$", re.I)
+# A bare binary published as an asset under a platform-qualified name (nebulae-linux-x86_64).
+ASSET_BIN_RE = re.compile(r"^nebulae(-(linux|macos|darwin|windows)[a-z0-9_-]*)?(\.exe)?$", re.I)
 ID_RE = re.compile(rb"[0-9a-f]{40}-(?:clean|dirty|unknown)")
 DIRTY_RE = re.compile(rb"[0-9a-f]{40}-dirty")
 REQUIRED_GATES = ("baseline_comparison", "package_manifest")
 SKIP_EXT = (".sig", ".minisig", ".asc", ".sha256", ".sha512", ".txt", ".json", ".md")
 TAR_EXT = (".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar")
-SEVENZ_EXT = (".exe", ".msi", ".deb", ".rpm", ".dmg", ".cpio")
+SEVENZ_EXT = (".exe", ".msi", ".deb", ".rpm", ".dmg", ".cpio", ".hfs")  # 7z opens a dmg to its inner .hfs
 # Wrappers opened when found INSIDE an asset. Installers (.exe/.msi/.dmg) are not
 # opened there: a payload carries vendor installers that hold no Nebulae binary.
-NESTED_EXT = (".zip", ".cpio", ".appimage", ".deb", ".rpm") + TAR_EXT
+NESTED_EXT = (".zip", ".cpio", ".hfs", ".appimage", ".deb", ".rpm") + TAR_EXT
 MAX_DEPTH = 3
 
 
@@ -227,7 +229,7 @@ def check_asset(path, sha, errs):
     n = p.name.lower()
     if n.endswith(SKIP_EXT):
         return 0
-    if BIN_RE.match(p.name):
+    if ASSET_BIN_RE.match(p.name):
         check_bytes(p.name, p.read_bytes(), sha, errs)
         return 1
     return scan_container(p, p.name, sha, errs)
