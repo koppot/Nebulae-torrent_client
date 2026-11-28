@@ -203,7 +203,7 @@ pub fn run() {
         if s.engine.trim() == "librqbit" {
             s.engine = "transmission".to_string();
         }
-        commands::settings::migrate_stock_listening_port_once(&db, &mut s);
+        commands::settings::migrate_stock_listening_port_and_store(&db, &mut s);
         s
     };
 

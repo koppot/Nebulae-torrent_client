@@ -397,6 +397,21 @@ pub fn migrate_stock_listening_port_once(db: &Database, settings: &mut UserSetti
     }
 }
 
+/// Startup form of the migration: when the stored stock port is moved, the new
+/// value is written back at once. The engine is started with the migrated value
+/// in memory; leaving the stored settings on 51413 would make the daemon, the
+/// connectivity doctor, the port test and the Settings screen disagree about
+/// the port until some later save.
+pub fn migrate_stock_listening_port_and_store(db: &Database, settings: &mut UserSettings) -> bool {
+    if !migrate_stock_listening_port_once(db, settings) {
+        return false;
+    }
+    if let Ok(json) = serde_json::to_string(settings) {
+        let _ = db.set_setting("user_settings_json", &json);
+    }
+    true
+}
+
 /// After settings were saved: the user now owns the port (the stock-port
 /// migration must not run again), and a changed port is remembered as
 /// user-chosen and logged once with old, new and source.
@@ -917,6 +932,28 @@ mod tests {
         assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
         assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
         assert_eq!(configured_listening_port(&db), 51413);
+    }
+
+    #[test]
+    fn startup_migration_writes_the_moved_port_back_so_every_reader_agrees() {
+        let db = port_db(51413);
+        let mut s: UserSettings =
+            serde_json::from_str(&db.get_setting("user_settings_json").unwrap().unwrap()).unwrap();
+        assert!(migrate_stock_listening_port_and_store(&db, &mut s));
+        assert_eq!(s.listening_port, 41413);
+        assert_eq!(
+            configured_listening_port(&db),
+            41413,
+            "the stored port is what the daemon was started with"
+        );
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 41413);
+        // Later starts leave a deliberate 51413 alone.
+        let mut chosen = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        assert!(!migrate_stock_listening_port_and_store(&db, &mut chosen));
+        assert_eq!(chosen.listening_port, 51413);
     }
 
     #[test]
