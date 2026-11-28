@@ -2,6 +2,7 @@ use crate::commands::torrent::{TorrentFileItem, TorrentTrackerItem};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TorrentPathHygieneReport {
@@ -440,6 +441,9 @@ pub fn ensure_torrent_storage(save_path: &Path, parsed: &ParsedTorrent) -> Resul
     Ok(content_dir)
 }
 
+/// Error text returned when a creation job is cancelled through its cancel flag.
+pub const CREATE_TORRENT_CANCELLED: &str = "cancelled";
+
 /// Create a real .torrent file from a source file or directory.
 pub fn build_torrent_file(
     source: &Path,
@@ -450,6 +454,42 @@ pub fn build_torrent_file(
     comment: &str,
     created_by: &str,
 ) -> Result<PathBuf, String> {
+    build_torrent_file_cancellable(
+        source,
+        output_dir_or_file,
+        piece_size_kib,
+        trackers,
+        is_private,
+        comment,
+        created_by,
+        &AtomicBool::new(false),
+    )
+}
+
+/// Same as [`build_torrent_file`], but `cancel` is checked before every piece is
+/// read and hashed. When it is set the job returns `Err(CREATE_TORRENT_CANCELLED)`
+/// before anything is written: the .torrent file is only created after all
+/// hashing succeeded, so a cancelled job leaves no partial output and never
+/// touches an existing file of the same name.
+#[allow(clippy::too_many_arguments)]
+pub fn build_torrent_file_cancellable(
+    source: &Path,
+    output_dir_or_file: &Path,
+    piece_size_kib: u32,
+    trackers: &[String],
+    is_private: bool,
+    comment: &str,
+    created_by: &str,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, String> {
+    let check_cancel = || {
+        if cancel.load(Ordering::Relaxed) {
+            Err(CREATE_TORRENT_CANCELLED.to_string())
+        } else {
+            Ok(())
+        }
+    };
+    check_cancel()?;
     if !source.exists() {
         return Err(format!("Source path '{}' does not exist", source.display()));
     }
@@ -472,6 +512,7 @@ pub fn build_torrent_file(
         let mut buf = vec![0u8; piece_length];
         use std::io::Read;
         loop {
+            check_cancel()?;
             let mut read_in_piece = 0;
             while read_in_piece < piece_length {
                 let n = f
@@ -549,9 +590,11 @@ pub fn build_torrent_file(
 
         use std::io::Read;
         for (fpath, _, _) in &file_list {
+            check_cancel()?;
             let mut file = std::fs::File::open(fpath)
                 .map_err(|e| format!("Failed to open '{}': {e}", fpath.display()))?;
             loop {
+                check_cancel()?;
                 let n = file
                     .read(&mut buf[buf_pos..])
                     .map_err(|e| format!("Read error on '{}': {e}", fpath.display()))?;
@@ -590,6 +633,7 @@ pub fn build_torrent_file(
         return Err("Source path must be a regular file or directory".to_string());
     };
 
+    check_cancel()?;
     let announce = trackers.first().cloned();
     let announce_list = if trackers.len() > 1 {
         Some(trackers.iter().map(|t| vec![t.clone()]).collect())
@@ -655,6 +699,99 @@ pub fn build_torrent_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TmpDir(PathBuf);
+    impl TmpDir {
+        fn new() -> Self {
+            use std::sync::atomic::AtomicU32;
+            static N: AtomicU32 = AtomicU32::new(0);
+            let p = std::env::temp_dir().join(format!(
+                "nebulae-metainfo-test-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&p).unwrap();
+            TmpDir(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn cancelled_creation_writes_nothing_and_keeps_an_existing_torrent() {
+        let dir = TmpDir::new();
+        let src = dir.path().join("movie.bin");
+        std::fs::write(&src, vec![7u8; 200_000]).unwrap();
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let existing = out.join("movie.bin.torrent");
+        std::fs::write(&existing, b"previous torrent").unwrap();
+
+        let cancel = AtomicBool::new(true);
+        let err = build_torrent_file_cancellable(
+            &src,
+            &out,
+            16,
+            &["http://t.example/announce".to_string()],
+            true,
+            "",
+            "t",
+            &cancel,
+        )
+        .unwrap_err();
+        assert_eq!(err, CREATE_TORRENT_CANCELLED);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"previous torrent");
+        let names: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "no extra or partial output: {names:?}");
+    }
+
+    #[test]
+    fn cancel_flag_is_checked_for_directory_sources_too() {
+        let dir = TmpDir::new();
+        let src = dir.path().join("pack");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.bin"), vec![1u8; 70_000]).unwrap();
+        std::fs::write(src.join("b.bin"), vec![2u8; 70_000]).unwrap();
+        let out = dir.path().join("out");
+        let cancel = AtomicBool::new(true);
+        let err = build_torrent_file_cancellable(&src, &out, 16, &[], true, "", "t", &cancel)
+            .unwrap_err();
+        assert_eq!(err, CREATE_TORRENT_CANCELLED);
+        assert!(!out.exists() || std::fs::read_dir(&out).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn uncancelled_creation_matches_the_plain_entry_point() {
+        let dir = TmpDir::new();
+        let src = dir.path().join("movie.bin");
+        std::fs::write(&src, vec![9u8; 100_000]).unwrap();
+        let trackers = ["http://t.example/announce".to_string()];
+        let a =
+            build_torrent_file(&src, &dir.path().join("a"), 16, &trackers, true, "c", "t").unwrap();
+        let b = build_torrent_file_cancellable(
+            &src,
+            &dir.path().join("b"),
+            16,
+            &trackers,
+            true,
+            "c",
+            "t",
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let pa = ParsedTorrent::parse_bytes(&std::fs::read(a).unwrap()).unwrap();
+        let pb = ParsedTorrent::parse_bytes(&std::fs::read(b).unwrap()).unwrap();
+        assert_eq!(pa.info_hash, pb.info_hash);
+    }
 
     #[test]
     fn info_hash_covers_original_bytes_including_unmodelled_keys() {

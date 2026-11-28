@@ -1,6 +1,7 @@
 use crate::engine::{EngineStatus, SharedEngine};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::State;
 
@@ -1939,10 +1940,64 @@ pub async fn rename_torrent_folder(
     .map_err(|e| format!("rename_torrent_folder task failed: {e}"))?
 }
 
+/// The one running torrent-creation job. The job, not the dialog, owns the
+/// running state: the dialog asks this (`get_create_torrent_status`) when it is
+/// reopened, and Cancel reaches the hashing loop through `cancel_create_torrent`.
+#[derive(Default, Clone)]
+pub struct CreateTorrentJob(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+/// Clears the job slot when the command ends, however it ends (done, failed,
+/// cancelled, or the future dropped).
+pub struct CreateTorrentJobGuard(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+impl Drop for CreateTorrentJobGuard {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+impl CreateTorrentJob {
+    pub fn start(&self) -> Result<(Arc<AtomicBool>, CreateTorrentJobGuard), String> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err("A torrent is already being created".to_string());
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        *slot = Some(flag.clone());
+        Ok((flag, CreateTorrentJobGuard(self.0.clone())))
+    }
+
+    /// True when a job was running and has been asked to stop.
+    pub fn cancel(&self) -> bool {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+}
+
+#[tauri::command]
+pub fn cancel_create_torrent(job: State<'_, CreateTorrentJob>) -> bool {
+    job.cancel()
+}
+
+#[tauri::command]
+pub fn get_create_torrent_status(job: State<'_, CreateTorrentJob>) -> bool {
+    job.is_running()
+}
+
 #[tauri::command]
 pub async fn create_torrent_file(
     params: CreateTorrentParams,
     engine: State<'_, SharedEngine>,
+    job: State<'_, CreateTorrentJob>,
 ) -> Result<String, String> {
     let source_path_str = params.source_path.trim().to_string();
     if source_path_str.is_empty() {
@@ -1993,8 +2048,9 @@ pub async fn create_torrent_file(
         params.piece_size_kib
     };
 
+    let (cancel, _job_guard) = job.start()?;
     let target_file = tokio::task::spawn_blocking(move || {
-        crate::engine::metainfo::build_torrent_file(
+        crate::engine::metainfo::build_torrent_file_cancellable(
             &source_clone,
             &out_dir_clone,
             piece_size_kib,
@@ -2002,6 +2058,7 @@ pub async fn create_torrent_file(
             true, // private: 1 stays mandatory for created torrents per private-tracker security constraint
             &params_clone.comment,
             &torrent_creator_identity(),
+            &cancel,
         )
     })
     .await
@@ -2562,6 +2619,34 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn create_job_is_single_cancellable_and_cleared_on_every_exit() {
+        let job = CreateTorrentJob::default();
+        assert!(!job.is_running());
+        assert!(!job.cancel(), "nothing to cancel when idle");
+
+        let (flag, guard) = job.start().unwrap();
+        assert!(
+            job.is_running(),
+            "a reopened dialog must see the job running"
+        );
+        assert!(job.start().is_err(), "second job is refused while one runs");
+        assert!(!flag.load(Ordering::Relaxed));
+        assert!(job.cancel());
+        assert!(
+            flag.load(Ordering::Relaxed),
+            "cancel reaches the hashing loop's flag"
+        );
+
+        drop(guard); // done, failed, cancelled or future dropped
+        assert!(!job.is_running());
+        let (flag2, _g) = job.start().unwrap();
+        assert!(
+            !flag2.load(Ordering::Relaxed),
+            "a new job starts un-cancelled"
+        );
+    }
+
     use super::*;
     use std::fs;
 

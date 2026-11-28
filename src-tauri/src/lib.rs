@@ -414,6 +414,7 @@ pub fn run() {
         .manage(updater::PendingUpdateState::default())
         .manage(player::PlayerState::default())
         .manage(commands::qbit_import::QbitImportState::default())
+        .manage(commands::torrent::CreateTorrentJob::default())
         .setup(move |app| {
             use tauri::Manager;
             // Rounded app corners (owner, Movist-style): apply once at
@@ -857,6 +858,8 @@ pub fn run() {
             commands::torrent::add_torrent_bytes,
             commands::torrent::add_torrent_staged,
             commands::torrent::create_torrent_file,
+            commands::torrent::cancel_create_torrent,
+            commands::torrent::get_create_torrent_status,
             commands::torrent::export_torrent_file,
             commands::torrent::save_torrent_file_as,
             commands::tailscale::tailscale_status,
