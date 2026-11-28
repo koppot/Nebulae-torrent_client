@@ -249,7 +249,11 @@ interface TorrentState {
   renameTorrent: (id: string, newName: string) => Promise<void>;
   renameTorrentFile: (id: string, fileIndex: number, newFileName: string) => Promise<void>;
   renameTorrentFolder: (id: string, oldFolderPath: string, newFolderName: string) => Promise<void>;
+  /** True while the backend creation job runs. Owned by the job, not by the dialog. */
+  createTorrentRunning: boolean;
   createTorrent: (params: CreateTorrentParams) => Promise<string>;
+  cancelCreateTorrent: () => Promise<boolean>;
+  syncCreateTorrentRunning: () => Promise<void>;
   exportTorrent: (id: string) => Promise<string>;
   selectTorrentFile: () => Promise<string | null>;
   selectSourceFolder: () => Promise<string | null>;
@@ -1318,10 +1322,34 @@ export const useTorrentStore = create<TorrentState>((set, get) => ({
     await get().fetchTorrents();
   },
 
+  createTorrentRunning: false,
+
   createTorrent: async (params: CreateTorrentParams) => {
-    const out = await invoke<string>('create_torrent_file', { params });
-    await get().fetchTorrents();
-    return out;
+    set({ createTorrentRunning: true });
+    try {
+      const out = await invoke<string>('create_torrent_file', { params });
+      await get().fetchTorrents();
+      return out;
+    } finally {
+      // done, failed or cancelled: the running state never outlives the job
+      set({ createTorrentRunning: false });
+    }
+  },
+
+  cancelCreateTorrent: async () => {
+    try {
+      return await invoke<boolean>('cancel_create_torrent');
+    } catch {
+      return false;
+    }
+  },
+
+  syncCreateTorrentRunning: async () => {
+    try {
+      set({ createTorrentRunning: !!(await invoke<boolean>('get_create_torrent_status')) });
+    } catch {
+      // keep the current value when the backend cannot answer
+    }
   },
 
   exportTorrent: async (id: string) => {

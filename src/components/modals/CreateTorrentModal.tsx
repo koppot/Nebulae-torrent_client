@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useUiStore } from '../../stores/uiStore';
 import { useTorrentStore } from '../../stores/torrentStore';
+import { isCreateCancelled, validateCreateInput } from '../../lib/createTorrentFlow';
 import { EngineIdentityInfo, InspectTorrentResult, TorrentPathHygieneReport } from '../../types';
 import { X, Sparkles, Folder, FileText, CheckCircle2, AlertCircle, AlertTriangle, Loader2 } from 'lucide-react';
 
@@ -9,8 +10,15 @@ const LAST_SAVED_TRACKERS_KEY = 'nebulae_last_created_trackers';
 
 export const CreateTorrentModal: React.FC = () => {
   const { showCreateTorrent, setShowCreateTorrent } = useUiStore();
-  const { createTorrent, selectSourceFolder, selectSourceFile, selectDownloadDirectory } =
-    useTorrentStore();
+  const {
+    createTorrent,
+    cancelCreateTorrent,
+    syncCreateTorrentRunning,
+    createTorrentRunning: isSubmitting,
+    selectSourceFolder,
+    selectSourceFile,
+    selectDownloadDirectory,
+  } = useTorrentStore();
 
   const [sourcePath, setSourcePath] = useState('');
   const [outputPath, setOutputPath] = useState('');
@@ -26,11 +34,20 @@ export const CreateTorrentModal: React.FC = () => {
   const [comment, setComment] = useState('Created with Nebulae');
   const [creatorIdentity, setCreatorIdentity] = useState('Nebulae (version set by app build)');
   const [startSeeding, setStartSeeding] = useState(false); // Opt-in: do not seed unless asked
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  // Bumped on Cancel so a late result of the cancelled job cannot touch the dialog.
+  const submitSeq = useRef(0);
   const [hygieneReport, setHygieneReport] = useState<TorrentPathHygieneReport | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+
+  // Reopening shows the truth: no stale message, and the running state comes
+  // from the backend job (not from whatever the dialog last held).
+  useEffect(() => {
+    if (!showCreateTorrent) return;
+    setStatusMessage(null);
+    void syncCreateTorrentRunning();
+  }, [showCreateTorrent, syncCreateTorrentRunning]);
 
   useEffect(() => {
     if (!showCreateTorrent) return;
@@ -52,6 +69,7 @@ export const CreateTorrentModal: React.FC = () => {
   const handleSourceSelected = async (path: string) => {
     setSourcePath(path);
     setHygieneReport(null);
+    setStatusMessage(null);
     try {
       const inspected = await invoke<InspectTorrentResult>('inspect_torrent_file', { source: path });
       if (inspected && inspected.piece_size) {
@@ -94,59 +112,58 @@ export const CreateTorrentModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sourcePath.trim()) {
-      setStatusMessage({ type: 'err', text: 'Please specify a source file or directory' });
+    if (isSubmitting) return;
+    // Validate BEFORE any running state: a rejected form must not look like a job.
+    const check = validateCreateInput(sourcePath, trackers);
+    if (!check.ok) {
+      setStatusMessage({ type: 'err', text: check.message });
       return;
     }
-
-    setIsSubmitting(true);
     setStatusMessage(null);
 
-    const trackerList = trackers
-      .split('\n')
-      .map((t) => t.trim())
-      .filter((t) => t.length > 0);
-
-    // A torrent without at least one tracker URL is rejected: no .torrent
-    // file is generated until the user enters one.
-    if (trackerList.length === 0) {
-      setStatusMessage({ type: 'err', text: 'Please enter torrent tracker URL' });
-      return;
-    }
-
     // Save tracker URLs so subsequent creations offer the same tracker URLs
-    if (trackers.trim()) {
-      try {
-        localStorage.setItem(LAST_SAVED_TRACKERS_KEY, trackers.trim());
-      } catch {
-        // Ignore storage errors
-      }
+    try {
+      localStorage.setItem(LAST_SAVED_TRACKERS_KEY, trackers.trim());
+    } catch {
+      // Ignore storage errors
     }
 
+    const seq = ++submitSeq.current;
     try {
       const createdFile = await createTorrent({
         source_path: sourcePath.trim(),
         output_path: outputPath.trim(),
         piece_size_kib: pieceSizeKib,
-        trackers: trackerList,
+        trackers: check.trackers,
         web_seeds: [],
         is_private: isPrivate,
         comment: comment.trim(),
         start_seeding: startSeeding,
       });
-
+      if (seq !== submitSeq.current) return;
       setStatusMessage({
         type: 'ok',
         text: `Torrent created successfully: ${createdFile}`,
       });
       setTimeout(() => {
-        setIsSubmitting(false);
-        setShowCreateTorrent(false);
+        if (seq === submitSeq.current) setShowCreateTorrent(false);
       }, 1500);
     } catch (err: unknown) {
-      setIsSubmitting(false);
+      if (seq !== submitSeq.current) return;
+      if (isCreateCancelled(err)) {
+        setStatusMessage(null);
+        return;
+      }
       setStatusMessage({ type: 'err', text: `Failed to create torrent: ${String(err)}` });
     }
+  };
+
+  // Cancel stops the backend job (when one runs) and closes the dialog.
+  const handleCancel = () => {
+    submitSeq.current += 1;
+    setStatusMessage(null);
+    if (isSubmitting) void cancelCreateTorrent();
+    setShowCreateTorrent(false);
   };
 
   return (
@@ -159,7 +176,7 @@ export const CreateTorrentModal: React.FC = () => {
             <h2 className="text-sm font-bold text-white">Torrent Creator (Create .torrent / .adc)</h2>
           </div>
           <button
-            onClick={() => setShowCreateTorrent(false)}
+            onClick={handleCancel}
             className="p-1 rounded text-[#a3a3a3] hover:text-white transition"
           >
             <X className="w-4 h-4" />
@@ -180,6 +197,7 @@ export const CreateTorrentModal: React.FC = () => {
                 onChange={(e) => {
                   setSourcePath(e.target.value);
                   setHygieneReport(null);
+                  setStatusMessage(null);
                 }}
                 placeholder="/path/to/folder or /path/to/movie.mkv"
                 className="flex-1 px-3 py-1.5 rounded border border-[#333333] bg-[#1f1f1f] text-white font-mono text-xs focus:outline-none focus:border-[#e50914]"
@@ -265,7 +283,10 @@ export const CreateTorrentModal: React.FC = () => {
               <label className="block text-xs font-medium text-white mb-1.5">Piece Size</label>
               <select
                 value={pieceSizeKib}
-                onChange={(e) => setPieceSizeKib(Number(e.target.value))}
+                onChange={(e) => {
+                  setPieceSizeKib(Number(e.target.value));
+                  setStatusMessage(null);
+                }}
                 className="w-full px-2.5 py-1.5 rounded border border-[#333333] bg-[#1f1f1f] text-white text-xs focus:border-[#e50914] focus:outline-none font-mono"
               >
                 <option value={32}>32 KiB</option>
@@ -287,7 +308,10 @@ export const CreateTorrentModal: React.FC = () => {
                 <input
                   type="text"
                   value={outputPath}
-                  onChange={(e) => setOutputPath(e.target.value)}
+                  onChange={(e) => {
+                    setOutputPath(e.target.value);
+                    setStatusMessage(null);
+                  }}
                   placeholder="Defaults to Downloads"
                   className="flex-1 px-2.5 py-1.5 rounded border border-[#333333] bg-[#1f1f1f] text-white font-mono text-xs focus:outline-none focus:border-[#e50914]"
                 />
@@ -310,7 +334,10 @@ export const CreateTorrentModal: React.FC = () => {
             <textarea
               rows={3}
               value={trackers}
-              onChange={(e) => setTrackers(e.target.value)}
+              onChange={(e) => {
+                setTrackers(e.target.value);
+                setStatusMessage(null);
+              }}
               className="w-full px-3 py-2 rounded border border-[#333333] bg-[#1f1f1f] text-white font-mono text-xs focus:outline-none focus:border-[#e50914]"
             />
           </div>
@@ -384,7 +411,7 @@ export const CreateTorrentModal: React.FC = () => {
           <div className="flex justify-end gap-2 pt-3 border-t border-[#333333]">
             <button
               type="button"
-              onClick={() => setShowCreateTorrent(false)}
+              onClick={handleCancel}
               className="px-4 py-1.5 rounded-lg text-[#a3a3a3] hover:text-white transition"
             >
               Cancel
