@@ -496,6 +496,24 @@ pub fn load_user_settings(db: State<Arc<Database>>) -> Result<UserSettings, Stri
     Ok(load_user_settings_from_db(&db))
 }
 
+/// Stores the settings after `os_step` (the autostart entry, which can fail on
+/// the OS) succeeded. A save that reports an error makes the UI roll back, so
+/// it must not leave the new incoming port stored and flagged as chosen.
+fn store_settings_after(
+    db: &Database,
+    settings: &UserSettings,
+    os_step: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let previous_port = configured_listening_port(db);
+    let json = serde_json::to_string(settings)
+        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
+    os_step()?;
+    db.set_setting("user_settings_json", &json)
+        .map_err(|e| format!("Failed to save settings: {e}"))?;
+    record_listening_port_save(db, previous_port, settings.listening_port);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn save_user_settings(
     _app: tauri::AppHandle,
@@ -530,23 +548,21 @@ pub fn save_user_settings(
     if settings.listening_port == 0 {
         return Err("The incoming port must be between 1 and 65535".to_string());
     }
-    let previous_port = configured_listening_port(&db);
-
-    let json = serde_json::to_string(&settings)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-
-    db.set_setting("user_settings_json", &json)
-        .map_err(|e| format!("Failed to save settings: {e}"))?;
-    record_listening_port_save(&db, previous_port, settings.listening_port);
-
-    apply_autostart(settings.start_on_boot, settings.start_minimized)?;
+    store_settings_after(&db, &settings, || {
+        apply_autostart(settings.start_on_boot, settings.start_minimized)
+    })?;
 
     // Mark minimize_to_tray as explicitly acknowledged/saved so future migrations do not override it
     let _ = db.set_setting("minimize_to_tray_migrated_v028", "true");
 
     // Apply all session settings to the live engine immediately so the user
     // does not have to restart the daemon for changes to take effect.
-    let _ = engine.apply_global_settings(&settings);
+    // The settings are stored, so a failure here does not fail the save (the next
+    // start uses them); it must still leave a trace for "I changed it and nothing
+    // happened" reports.
+    if let Err(e) = engine.apply_global_settings(&settings) {
+        tracing::warn!("[settings] saved, but the running engine did not take them: {e}");
+    }
 
     #[cfg(target_os = "macos")]
     crate::player::embed_macos::update_blackout_state(&_app);
@@ -954,6 +970,24 @@ mod tests {
         };
         assert!(!migrate_stock_listening_port_and_store(&db, &mut chosen));
         assert_eq!(chosen.listening_port, 51413);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_stored_port_and_its_flags_alone() {
+        let db = port_db(41413);
+        let wanted = UserSettings {
+            listening_port: 52000,
+            ..Default::default()
+        };
+        let err = store_settings_after(&db, &wanted, || Err("autostart refused".to_string()))
+            .unwrap_err();
+        assert_eq!(err, "autostart refused");
+        assert_eq!(configured_listening_port(&db), 41413);
+        assert!(!listening_port_is_user_chosen(&db));
+
+        store_settings_after(&db, &wanted, || Ok(())).unwrap();
+        assert_eq!(configured_listening_port(&db), 52000);
+        assert!(listening_port_is_user_chosen(&db));
     }
 
     #[test]
