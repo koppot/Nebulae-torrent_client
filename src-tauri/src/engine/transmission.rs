@@ -1456,6 +1456,20 @@ pub fn run_librqbit_migration(
     let _ = db.set_setting("transmission_migration_completed", "true");
 }
 
+/// Ports to test, in order. A user-chosen port is tested alone; otherwise the
+/// automatic search tries a few nearby ports after the configured one.
+fn negotiation_candidates(configured: u16, user_chosen: bool) -> Vec<u16> {
+    let mut candidates = vec![configured];
+    if !user_chosen {
+        for delta in [1u32, 2, 3, 5, 11] {
+            if let Ok(p) = u16::try_from(configured as u32 + delta) {
+                candidates.push(p);
+            }
+        }
+    }
+    candidates
+}
+
 /// The port to push to the live daemon, or None when it already listens there
 /// (or the setting is not a usable port).
 fn peer_port_to_apply(live: Option<u64>, desired: u16) -> Option<u16> {
@@ -1479,17 +1493,25 @@ fn negotiate_reachable_port(
     engine_dir: &Path,
     configured: u16,
 ) {
-    let mut candidates: Vec<u16> = vec![configured];
-    for delta in [1u32, 2, 3, 5, 11] {
-        if let Ok(p) = u16::try_from(configured as u32 + delta) {
-            candidates.push(p);
-        }
-    }
+    // A port the user chose in Settings is only tested, never replaced: the
+    // router forward they set up points at that port.
+    let user_chosen = crate::commands::settings::listening_port_is_user_chosen(db);
+    let candidates = negotiation_candidates(configured, user_chosen);
 
     let mut tested_ports = Vec::new();
     let mut every_test_was_definitively_closed = true;
 
     for (i, &port) in candidates.iter().enumerate() {
+        // The user may change the port while the (slow) tests run. Then this
+        // run is stale: put the live session on the current port and stop.
+        let current = crate::commands::settings::configured_listening_port(db);
+        if current != configured {
+            info!("[port] port changed to {current} while testing {configured}; stopping the stale port test");
+            if i > 0 {
+                let _ = rpc.session_set(json!({ "peer-port": current }));
+            }
+            return;
+        }
         if i > 0 {
             if let Err(e) = rpc.session_set(json!({ "peer-port": port })) {
                 warn!("[port] candidate {port}: session-set failed: {e}");
@@ -1510,6 +1532,11 @@ fn negotiate_reachable_port(
         match verdict {
             Ok(Some(true)) => {
                 info!("[port] negotiated: peer port {port} is externally reachable");
+                let current = crate::commands::settings::configured_listening_port(db);
+                if user_chosen && port != configured || current != configured {
+                    // never overwrite a port the user chose or just applied
+                    return;
+                }
                 persist_negotiated_port(db, engine_dir, port);
                 return;
             }
@@ -1535,10 +1562,15 @@ fn negotiate_reachable_port(
     // silent drift that leaves the router's manual forward pointing at a
     // port nobody listens on. Next launch rebinds correctly anyway, but the
     // running session should not spend its whole lifetime on the wrong port.
-    if let Err(e) = rpc.session_set(json!({ "peer-port": configured })) {
-        warn!("[port] failed to restore configured port {configured} on the live session: {e}");
-    } else {
-        info!("[port] live session restored to configured port {configured}");
+    // The current stored port, not the value captured at startup: a port the
+    // user applied during the test must never be overwritten with a stale one.
+    let restore_to = crate::commands::settings::configured_listening_port(db);
+    if candidates.len() > 1 {
+        if let Err(e) = rpc.session_set(json!({ "peer-port": restore_to })) {
+            warn!("[port] failed to restore configured port {restore_to} on the live session: {e}");
+        } else {
+            info!("[port] live session restored to configured port {restore_to}");
+        }
     }
 
     let status = if every_test_was_definitively_closed {
@@ -5127,6 +5159,16 @@ mod tests {
             apply_address_family_preference("", "0.0.0.0", "::"),
             ("0.0.0.0".to_string(), "::".to_string())
         );
+    }
+
+    #[test]
+    fn user_chosen_port_is_tested_alone_and_the_search_stays_for_default_users() {
+        assert_eq!(negotiation_candidates(52000, true), vec![52000]);
+        assert_eq!(
+            negotiation_candidates(41413, false),
+            vec![41413, 41414, 41415, 41416, 41418, 41424]
+        );
+        assert_eq!(negotiation_candidates(65535, false), vec![65535]);
     }
 
     #[test]
