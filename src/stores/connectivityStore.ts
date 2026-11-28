@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
-import { ConnectivityReport } from '../types';
+import type { ConnectivityReport } from '../types';
 
 interface ConnectivityState {
   report: ConnectivityReport | null;

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { UserSettings } from '../types';
+import type { UserSettings } from '../types';
 import { invoke } from '@tauri-apps/api/core';
+import { useConnectivityStore } from './connectivityStore.ts';
 
 interface SettingsState {
   settings: UserSettings;
@@ -217,6 +218,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ settings: merged });
     try {
       await invoke('save_user_settings', { settings: merged });
+      if (merged.listening_port !== current.listening_port) {
+        // The cached doctor report (port number and open/closed verdict) is
+        // about the old port; drop it so no screen keeps showing it.
+        useConnectivityStore.setState({ report: null });
+      }
     } catch (err) {
       set({ settings: current });
       throw err;

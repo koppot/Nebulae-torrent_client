@@ -180,7 +180,9 @@ export const StatusBar: React.FC = () => {
   }, []);
 
   const reportFresh = !!lastDoctorRun && Date.now() - lastDoctorRun < REPORT_FRESH_MS;
-  const port = report?.listening_port || 41413;
+  // The configured port is the source of truth; a cached doctor report can be
+  // about an older port, and 41413 is only the default for unloaded settings.
+  const port = settings.listening_port || report?.listening_port || 41413;
   const portState = reportFresh ? (report?.port_status ?? 'Unknown') : '—';
   const isPortOpen = portState === 'Open';
   const isPortClosed = portState === 'Closed';
