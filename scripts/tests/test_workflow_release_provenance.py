@@ -3,7 +3,7 @@ release action) unless scripts/verify-release-provenance.py ran first, in the
 same step before the command or in an earlier step of the same job, with a
 failing exit that stops the job.
 
-The two private test-build workflows below still attach to the standing DRAFT
+One private test-build workflow below still attaches to the standing DRAFT
 release "test-builds" with no provenance gate. That is a recorded owner
 decision (see the review notes in Notion), not an oversight: the allowlist is
 the only place such a workflow may be named, and a new workflow is never added.
@@ -21,7 +21,6 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 # name -> why it is allowed to publish to the private draft without the gate
 UNGATED_DRAFT_TEST_WORKFLOWS = {
-    "build-test.yml": "draft release test-builds (private, never published)",
     "build-windows-updater-test.yml": "draft release test-builds (private, never published)",
 }
 

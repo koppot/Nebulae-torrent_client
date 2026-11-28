@@ -204,6 +204,30 @@ class DeliveredPackage(unittest.TestCase):
         self.assertIn('"${PROV_BINS[@]}" "$UPDATER_PATH"', body)
         self.assertIn('|| fail "Release provenance gate failed for $APPROVED_SHA"', body)
 
+class BuildTestWorkflow(unittest.TestCase):
+    """build-test.yml: test builds stay workflow artifacts, never release assets."""
+
+    def setUp(self):
+        self.doc = load("build-test.yml")
+        self.text = text("build-test.yml")
+
+    def test_no_release_mutation_remains(self):
+        self.assertNotIn("gh release", self.text)
+        self.assertEqual(self.doc["jobs"]["build-test"]["permissions"]["contents"], "read")
+        self.assertNotIn("manifest", self.doc["jobs"])
+
+    def test_output_is_marked_not_a_release_and_uploaded_as_artifact(self):
+        names = step_names(self.doc, "build-test")
+        mark = names.index("Mark as non-release test build")
+        upload = names.index("Upload test-build artifacts (workflow artifact only)")
+        self.assertLess(mark, upload)
+        run = step(self.doc, "build-test", "Mark as non-release test build")["run"]
+        self.assertIn("NOT A RELEASE ASSET", run)
+        self.assertIn("artifacts/NOT-A-RELEASE-ASSET.txt", run)
+        up = step(self.doc, "build-test", "Upload test-build artifacts (workflow artifact only)")
+        self.assertTrue(up["with"]["name"].startswith("NOT-A-RELEASE-"))
+        self.assertEqual(up["with"]["if-no-files-found"], "error")
+
 
 if __name__ == "__main__":
     unittest.main()

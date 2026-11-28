@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-test:
     permissions:
-      contents: write
+      contents: read
     env:
       WINDOWS_SIGN_PROVIDER: 'none'
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -432,69 +432,23 @@ jobs:
             cp "nebulae-linux-x86_64" "nebulae-linux-x86_64.sha256" artifacts/
           fi
 
-      # --- Private distribution ---------------------------------------------
-      # Build outputs are attached to a standing DRAFT release ("test-builds").
-      # Per-platform BUILD_INFO files are used so matrix jobs and separate runs
-      # never clobber each other's metadata.
-      - name: Attach build to draft release
+      # Workflow artifact only. Test builds are not built to the release
+      # provenance rule, so they must never become release assets or be
+      # referenced from latest.json.
+      - name: Mark as non-release test build
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # Prevent older superseded runs from overwriting draft release assets
-          LATEST_SHA=$(git ls-remote origin "refs/heads/${{ github.ref_name }}" | cut -f1)
-          if [ -n "$LATEST_SHA" ] && [ "$LATEST_SHA" != "${{ github.sha }}" ]; then
-            echo "Skipping upload: current commit ${{ github.sha }} is superseded by $LATEST_SHA"
-            exit 0
-          fi
-
-          INFO_FILE="BUILD_INFO-${{ matrix.artifact_name }}.txt"
-          {
-            echo "commit: ${{ github.sha }}"
-            echo "run: ${{ github.run_id }} (#${{ github.run_number }})"
-            echo "platform: ${{ matrix.platform }}"
-            echo "target: ${{ matrix.target }}"
-            echo "artifact: ${{ matrix.artifact_name }}"
-            echo "date: $(date -u '+%Y-%m-%d %H:%M:%SZ')"
-          } > "artifacts/$INFO_FILE"
-          rm -f artifacts/BUILD_INFO.txt
-          gh release view test-builds >/dev/null 2>&1 || \
-            gh release create test-builds --draft \
-              --title "Test builds (private)" \
-              --notes "Owner-only test builds. NEVER publish this draft." \
-              --target "${{ github.sha }}"
-          uploaded=false
-          for attempt in 1 2 3; do
-            if gh release upload test-builds artifacts/* --clobber; then
-              uploaded=true
-              break
-            fi
-            echo "upload attempt $attempt failed; retrying in 15s"
-            sleep 15
-          done
-          if [ "$uploaded" != true ]; then
-            echo "ERROR: could not attach assets to draft release"
-            exit 1
-          fi
-          gh release view test-builds --json isDraft,name,assets \
-            --jq '{isDraft, name, assets: [.assets[].name]}'
-
-  manifest:
-    needs: build-test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Generate latest.json updater manifest for draft test-builds
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p artifacts
-          gh release download test-builds --pattern "*.sig" --dir artifacts || true
-          python3 scripts/generate-updater-manifest.py
-          gh release upload test-builds latest.json --clobber || true
+          {
+            echo "NOT A RELEASE ASSET. Test build of ${{ github.sha }} (run ${{ github.run_id }}, ${{ matrix.target }})."
+            echo "No <sha>-clean build ID check, no clean-worktree record, no baseline or package-manifest gate, no user confirmation. Windows bundles stock VLC 3.0.21 and an unpinned latest JRE."
+            echo "Never upload to a release or reference from latest.json."
+          } > artifacts/NOT-A-RELEASE-ASSET.txt
+
+      - name: Upload test-build artifacts (workflow artifact only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOT-A-RELEASE-test-build-${{ matrix.artifact_name }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
