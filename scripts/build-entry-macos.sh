@@ -55,7 +55,8 @@ esac
 
 # --- 1. Commit gate -------------------------------------------------------
 [ -d .git ] || { echo "run from the repository root" >&2; exit 1; }
-[ -z "$(git status --porcelain)" ] || { echo "REFUSED: dirty worktree" >&2; exit 1; }
+# Checkpoint 1 of 3: before any input is copied (printed; non-empty output refuses).
+sh ./scripts/assert-clean-tree.sh "before copying inputs" || { echo "REFUSED: dirty worktree" >&2; exit 1; }
 HEAD_SHA=$(git rev-parse HEAD)
 [ "$HEAD_SHA" = "$COMMIT" ] || { echo "REFUSED: HEAD $HEAD_SHA != approved $COMMIT" >&2; exit 1; }
 echo "==> Commit gate passed: HEAD = $HEAD_SHA, worktree clean."
@@ -129,20 +130,17 @@ echo "==> Compile gates passed (cargo check, cargo clippy, tsc --noEmit)."
 # "resources/**/*" glob; verify-macos-app.sh proves none is left.
 find src-tauri/resources -name .DS_Store -type f -print -delete
 
+# --- 6b. Checkpoint 2 of 3: after copying inputs (the 2026-11-27 -dirty incident) --
+# Staging writes only into gitignored paths; a tracked or untracked file that
+# shows up here is a staging-script bug and would make the binary report
+# "...-dirty". Printed, and non-empty output refuses (also in the rehearsal below).
+sh ./scripts/assert-clean-tree.sh "after copying inputs" || { echo "REFUSED: the worktree is dirty after staging (staging must never modify tracked files)" >&2; exit 1; }
+
 # Rehearsal hook: stops after staging, before any installer is built. The real
 # flow is unchanged when it is unset.
 if [ "${NEBULAE_STAGING_ONLY:-}" = "1" ]; then
     echo "==> NEBULAE_STAGING_ONLY=1: staging complete, stopping before 'tauri build' (no installer built)."
     exit 0
-fi
-
-# --- 6b. Clean-tree re-check after staging (the 2026-11-27 -dirty incident) --
-# Staging writes only into gitignored paths; a tracked file modified here is a
-# staging-script bug and would make the binary report "...-dirty".
-if [ -n "$(git status --porcelain)" ]; then
-    echo "REFUSED: the worktree is dirty after staging (staging must never modify tracked files):" >&2
-    git status --porcelain >&2
-    exit 1
 fi
 
 BUILD_ARGS=(--target "$TARGET")
@@ -151,6 +149,9 @@ if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY_
     BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
 fi
 pnpm tauri build "${BUILD_ARGS[@]}"
+
+# Checkpoint 3 of 3: after the build (printed even when the build ID check below fails).
+sh ./scripts/assert-clean-tree.sh "after build" || { echo "REFUSED: the worktree is dirty after the build" >&2; exit 1; }
 
 APP_DIR=$(find "src-tauri/target/$TARGET" -name "Nebulae.app" -type d | head -n 1)
 [ -n "$APP_DIR" ] || { echo "FAIL: Nebulae.app was not produced" >&2; exit 1; }
@@ -177,12 +178,6 @@ elif [ "$BUILD_ID_IN_BIN" = "$HEAD_SHA-dirty" ]; then
     exit 1
 else
     echo "FAIL: embedded build_id '$BUILD_ID_IN_BIN' does not match the approved commit $HEAD_SHA (expected $HEAD_SHA-clean)" >&2
-    exit 1
-fi
-# The worktree must still be clean after the build.
-if [ -n "$(git status --porcelain)" ]; then
-    echo "REFUSED: the worktree is dirty after the build:" >&2
-    git status --porcelain >&2
     exit 1
 fi
 # release.yml: a failed verify stops the arm64 leg; the x86_64 leg runs on an

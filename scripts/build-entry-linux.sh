@@ -25,7 +25,8 @@ done
 [ -n "$COMMIT" ] && [ -n "$VERSION" ] || { echo "--commit and --version are required" >&2; exit 2; }
 
 [ -d .git ] || { echo "run from the repository root" >&2; exit 1; }
-[ -z "$(git status --porcelain)" ] || { echo "REFUSED: dirty worktree" >&2; exit 1; }
+# Checkpoint 1 of 3: before any input is copied (printed; non-empty output refuses).
+sh ./scripts/assert-clean-tree.sh "before copying inputs" || { echo "REFUSED: dirty worktree" >&2; exit 1; }
 HEAD_SHA=$(git rev-parse HEAD)
 [ "$HEAD_SHA" = "$COMMIT" ] || { echo "REFUSED: HEAD $HEAD_SHA != approved $COMMIT" >&2; exit 1; }
 echo "==> Commit gate passed: HEAD = $HEAD_SHA, worktree clean."
@@ -57,10 +58,13 @@ echo "==> Compile gates passed (cargo check, cargo clippy, tsc --noEmit)."
 
 ./scripts/bundle-linux-transmission.sh
 
-# Clean-tree re-check after staging (staging must never modify tracked files).
-[ -z "$(git status --porcelain)" ] || { echo "REFUSED: the worktree is dirty after staging:" >&2; git status --porcelain >&2; exit 1; }
+# Checkpoint 2 of 3: after copying inputs (staging must never modify tracked files).
+sh ./scripts/assert-clean-tree.sh "after copying inputs" || { echo "REFUSED: the worktree is dirty after staging" >&2; exit 1; }
 
 pnpm tauri build --bundles deb,rpm
+
+# Checkpoint 3 of 3: after the build (printed even when the build ID check below fails).
+sh ./scripts/assert-clean-tree.sh "after build" || { echo "REFUSED: the worktree is dirty after the build" >&2; exit 1; }
 
 # The built binary must report a CLEAN source (build.rs stamps -clean/-dirty).
 # Search for the EXPECTED full "<commit>-clean" id first; the generic
@@ -75,8 +79,6 @@ if [ "$BUILD_ID_IN_BIN" = "$HEAD_SHA-clean" ]; then
 else
     echo "FAIL: the built Linux binary reports build_id '$BUILD_ID_IN_BIN' (expected $HEAD_SHA-clean); not delivered" >&2; exit 1
 fi
-[ -z "$(git status --porcelain)" ] || { echo "REFUSED: the worktree is dirty after the build:" >&2; git status --porcelain >&2; exit 1; }
-
 for f in src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm/*.rpm; do
     [ -f "$f" ] || continue
     echo "==> artifact: $f  size $(stat -c%s "$f")  sha256 $(sha256sum "$f" | awk '{print $1}')"

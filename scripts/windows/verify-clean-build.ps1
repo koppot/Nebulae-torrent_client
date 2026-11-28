@@ -49,10 +49,6 @@ else {
     throw "FAIL: embedded build_id '$found' does not match the checked-out HEAD $head"
 }
 
-$dirty = & git status --porcelain
-if ($dirty) {
-    Write-Host "REFUSED: the worktree is dirty after the build:" -ForegroundColor Red
-    $dirty | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-    throw "dirty worktree after build"
-}
+# Checkpoint 3 of 3: after the build. Prints git status --porcelain; throws if it is not empty.
+& (Join-Path $PSScriptRoot "assert-clean-tree.ps1") -Label "after build"
 Write-Host "==> worktree clean. Build may be delivered."

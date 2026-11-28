@@ -206,16 +206,12 @@ $head = (git rev-parse HEAD).Trim()
 if ($head -ne $CommitSha.Trim()) {
     throw "HEAD is $head but the approved commit is $CommitSha. Refusing to build."
 }
-$dirty = (git status --porcelain)
-# The Task 1 manifest CSV is a staged VERIFICATION INPUT placed at the checkout
-# root (measured on Supermicro 2026-11-26: it shows as an untracked '??' line
-# and is not repo content). The frozen daemon is invisible to git (*.exe is
-# gitignored). Everything else still blocks the build.
-$allowedUntracked = @('?? task1-manifest-baseline-vs-rev2-rev3.csv')
-$blocking = @($dirty | Where-Object { $_ -and ($allowedUntracked -notcontains $_.Trim()) })
-if ($blocking.Count -gt 0) {
-    throw "worktree is dirty:`n$blocking"
-}
+# Checkpoint 1 of 3 (the others are in BUILD_RECIPE.md steps 5 and 6b): before any
+# input is copied, git status --porcelain is printed and must be empty. No file is
+# exempt: the Task 1 manifest CSV and the frozen daemon are invisible to git
+# (task1-manifest*.csv and *.exe are gitignored), and anything else changes the
+# build ID to -dirty.
+& (Join-Path $PSScriptRoot "assert-clean-tree.ps1") -Label "before copying inputs"
 Write-Host "==> Commit gate passed: HEAD = $head, worktree clean."
 
 # --- 3. Frozen inputs (SHA-256 pins). Every hash below is measured; see the

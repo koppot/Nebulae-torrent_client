@@ -61,10 +61,14 @@ python scripts\windows\stage_runtime.py --cache C:\nebulae-cache --out $Stage `
 Default JRE is Temurin 21.0.13+9 (temurin-jre-21013). Do not pass --jre-input. Expected: about 930 files, patched_vlc=True.
 Rehearsed on macOS with the same flags: staged 930 files, 415.4 MB, PE audit "every import resolves" (488 PE files);
 verify_installer on that tree passes everything except the installer-only rows (nebulae.exe, WebView2 loader and offline installer).
+Staging writes to $Stage only; the checkout is still untouched. Checkpoint 2 of 3 (below, after the copy in step 6)
+proves it.
 
 ## 6. Copy the staged resources and build the installer
 ```powershell
 robocopy "$Stage\resources" "$Src\src-tauri\resources" /E /NFL /NDL /NJH /NJS   # exit codes 0-7 are success
+# Checkpoint 2 of 3: after copying inputs. Prints git status --porcelain; throws if it is not empty.
+.\scripts\windows\assert-clean-tree.ps1 -Label "after copying inputs"
 npx --no-install pnpm tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 No Tauri signing key is configured on this machine (measured), so the build is an unsigned test candidate;
@@ -78,7 +82,9 @@ The installer is written to src-tauri\target\release\bundle\nsis\.
 powershell -File scripts\windows\verify-clean-build.ps1 -BuiltExe "$Src\src-tauri\target\release\nebulae.exe"
 ```
 Required exit code 0. The gate reads the build_id that build.rs stamped into
-the binary (`<sha>-clean` or `<sha>-dirty` from `git status` at compile time).
+the binary (`<sha>-clean` or `<sha>-dirty` from `git status --porcelain` at compile time,
+untracked files included) and then runs checkpoint 3 of 3 (`assert-clean-tree.ps1 -Label "after build"`),
+which prints `git status --porcelain` and fails if it is not empty.
 A `-dirty` binary is NEVER delivered — quarantine it and fix the staging
 script that modified a tracked file. If it reports a dirty worktree after the
 build, that is the same failure; only gitignored paths may change

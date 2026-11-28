@@ -98,6 +98,9 @@ class EntryMountOrder(unittest.TestCase):
         os.makedirs(os.path.join(repo, "scripts", "baseline-allow"))
         os.makedirs(os.path.join(repo, "src-tauri"))
         shutil.copy(entry_src, os.path.join(repo, "scripts", "build-entry-macos.sh"))
+        # the entry script's checkpoint 1 calls this helper by relative path
+        shutil.copy(os.path.join(ROOT, "scripts", "assert-clean-tree.sh"),
+                    os.path.join(repo, "scripts", "assert-clean-tree.sh"))
         with open(os.path.join(repo, "scripts", "verify-macos-app.sh"), "w") as f:
             f.write("#!/usr/bin/env bash\nexit %d\n" % verify_rc)
         with open(os.path.join(repo, "scripts", "baseline_diff.py"), "w") as f:
