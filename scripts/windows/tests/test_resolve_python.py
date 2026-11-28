@@ -44,5 +44,22 @@ class ResolvePython(unittest.TestCase):
             self.assertEqual(self.run_ps([bad]), "NONE")
 
 
+@unittest.skipUnless(Path(PWSH).is_file() and sys.platform != "win32", "needs pwsh on a POSIX host")
+class VersionQuery(unittest.TestCase):
+    def test_hostile_installer_path_reaches_get_item_intact(self):
+        # The command text verify_installer.py runs; the path travels in the environment.
+        src = (REPO / "scripts" / "windows" / "verify_installer.py").read_text()
+        self.assertIn("Get-Item -LiteralPath $env:NEBULAE_VERIFY_INSTALLER", src)
+        with tempfile.TemporaryDirectory() as tmp:
+            hostile = os.path.join(tmp, "a'b [1] $x ``t.exe")
+            Path(hostile).write_bytes(b"x")
+            r = subprocess.run(
+                [PWSH, "-NoProfile", "-Command",
+                 "(Get-Item -LiteralPath $env:NEBULAE_VERIFY_INSTALLER).Name"],
+                capture_output=True, text=True,
+                env={**os.environ, "NEBULAE_VERIFY_INSTALLER": hostile})
+            self.assertEqual(r.stdout.strip(), os.path.basename(hostile), r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

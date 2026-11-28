@@ -20,6 +20,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -76,6 +77,12 @@ def main() -> int:
     ap.add_argument("--allow-jre-fallback", action="store_true",
                     help="accept the fallback JRE (21.0.12+8) instead of the default (21.0.13+9)")
     args = ap.parse_args()
+
+    # Result lines carry non-ASCII (an ellipsis, an em dash). A console or pipe
+    # whose code page cannot encode them (OEM 437/850 over SSH) must not abort the gate.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     exp = json.loads(args.expected.read_text())
     rep = Report()
@@ -286,10 +293,13 @@ def main() -> int:
 
         # --- Version string (Windows only; PowerShell reads the PE resource) ---
         if args.installer and sys.platform == "win32":
+            # The path goes through the environment, not the command text: a quote,
+            # dollar sign, backtick or '[' in the installer path must not change the command.
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f'(Get-Item "{args.installer}").VersionInfo.FileVersion'],
-                capture_output=True, text=True)
+                 "(Get-Item -LiteralPath $env:NEBULAE_VERIFY_INSTALLER).VersionInfo.FileVersion"],
+                capture_output=True, text=True,
+                env={**os.environ, "NEBULAE_VERIFY_INSTALLER": str(args.installer)})
             ver = r.stdout.strip()
             rep.add("app version", ver == exp["version"], f"{ver!r} (expected {exp['version']!r})")
         else:
