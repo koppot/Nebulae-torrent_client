@@ -2338,6 +2338,7 @@ export const TorrentManagerView: React.FC = () => {
                   isTransmission={isTransmission}
                   infoHash={selectedTorrent?.info_hash ?? null}
                   trackers={selectedTorrent?.trackers ?? []}
+                  torrentId={selectedTorrent?.id ?? null}
                 />
               ) : activeManagerTab === 'peer-history' ? (
                 <PeerHistoryPanel

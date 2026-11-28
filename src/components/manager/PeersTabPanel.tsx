@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Settings, ChevronDown, ChevronUp, ChevronsUpDown, Loader2, AlertCircle, RotateCw } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { Settings, ChevronDown, ChevronUp, ChevronsUpDown, Loader2, AlertCircle, RotateCw, Ban } from 'lucide-react';
 import { open } from '@tauri-apps/plugin-shell';
 import {
   PeerTelemetry, PeeringSettings, PeeringMode, LocalityTier,
@@ -25,6 +26,12 @@ import {
 import { useTrackerStore } from '../../stores/trackerStore';
 import { useUiStore } from '../../stores/uiStore';
 import { compareCountryNames, getCountryName } from '../../utils/countryNames';
+import { peersTabBlockButton, type PeerBlockCapability } from '../../lib/peerBlocking';
+
+interface BlockedPeerIpEntry {
+  ip: string;
+  blocked_at_epoch_ms: number;
+}
 
 // ── Locality chip ────────────────────────────────────────────────────────────
 
@@ -466,6 +473,12 @@ interface PeersTabPanelProps {
   infoHash?: string | null;
   /** Tracker list of the selected torrent, used to detect ADC membership. */
   trackers?: TorrentTrackerItem[];
+  /**
+   * Numeric id of the selected torrent. Block needs it to disconnect the
+   * peer now (the persisted block itself is global); without it the Block
+   * action is hidden and unblocking stays in Peer History.
+   */
+  torrentId?: string | null;
 }
 
 export const PeersTabPanel: React.FC<PeersTabPanelProps> = ({
@@ -481,6 +494,7 @@ export const PeersTabPanel: React.FC<PeersTabPanelProps> = ({
   isTransmission,
   infoHash,
   trackers = [],
+  torrentId = null,
 }) => {
   const [sortKey, setSortKey] = useState<SortKey>('sustained_dl_bps');
   const [sortAsc, setSortAsc] = useState(false);
@@ -496,6 +510,71 @@ export const PeersTabPanel: React.FC<PeersTabPanelProps> = ({
   adcMapRef.current = adcMap;
   const [cooldownTrigger, setCooldownTrigger] = useState(0);
   const lastIdentity = useRef<string | null>(null);
+
+  // ── Peer blocking (D24) ────────────────────────────────────────────────────
+  // Same persisted global block list and backend enforcement as Peer History;
+  // Unblock stays in Peer History only.
+  const [blockCapability, setBlockCapability] = useState<PeerBlockCapability | null>(null);
+  const [blockedIps, setBlockedIps] = useState<Set<string>>(new Set());
+  const [blockBusyIp, setBlockBusyIp] = useState<string | null>(null);
+  const [blockConfirmIp, setBlockConfirmIp] = useState<string | null>(null);
+  const [blockNotice, setBlockNotice] = useState<string | null>(null);
+  const blockConfirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refreshBlockState = useCallback(async () => {
+    try {
+      const [cap, blocks] = await Promise.all([
+        invoke<PeerBlockCapability>('get_peer_block_capability'),
+        invoke<BlockedPeerIpEntry[]>('list_blocked_peer_ips'),
+      ]);
+      setBlockCapability(cap);
+      setBlockedIps(new Set(blocks.map((b) => b.ip)));
+    } catch {
+      // Capability/blocked list are best-effort; buttons degrade to disabled.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBlockState();
+    const interval = setInterval(() => void refreshBlockState(), 10000);
+    return () => {
+      clearInterval(interval);
+      if (blockConfirmTimer.current) clearTimeout(blockConfirmTimer.current);
+    };
+  }, [refreshBlockState]);
+
+  const disarmBlockConfirm = useCallback(() => {
+    if (blockConfirmTimer.current) clearTimeout(blockConfirmTimer.current);
+    blockConfirmTimer.current = null;
+    setBlockConfirmIp(null);
+  }, []);
+
+  const blockPeer = useCallback(
+    async (ip: string, port: number) => {
+      if (!torrentId) return;
+      // Confirm step: the first click only arms the button; a second click
+      // (within a few seconds) blocks the address globally.
+      if (blockConfirmIp !== ip) {
+        setBlockConfirmIp(ip);
+        if (blockConfirmTimer.current) clearTimeout(blockConfirmTimer.current);
+        blockConfirmTimer.current = setTimeout(disarmBlockConfirm, 5000);
+        return;
+      }
+      disarmBlockConfirm();
+      setBlockBusyIp(ip);
+      setBlockNotice(null);
+      try {
+        await invoke('block_peer_ip', { torrentId, ip, port, connected: true });
+        setBlockNotice(`${ip} blocked globally across torrents.`);
+        await refreshBlockState();
+      } catch (error) {
+        setBlockNotice(String(error));
+      } finally {
+        setBlockBusyIp(null);
+      }
+    },
+    [torrentId, blockConfirmIp, disarmBlockConfirm, refreshBlockState],
+  );
   const requestId = useRef(0);
 
   // Subscribe to automatic cooldown expiry so background refresh fires seamlessly across torrents
@@ -667,6 +746,11 @@ export const PeersTabPanel: React.FC<PeersTabPanelProps> = ({
         <span className="text-[11px] text-[#a3a3a3] font-mono">
           {peers.length} peer{peers.length !== 1 ? 's' : ''} connected
         </span>
+        {blockNotice && (
+          <span className="text-[10px] text-[#a3a3a3] font-sans max-w-[60%] truncate" title={blockNotice}>
+            {blockNotice}
+          </span>
+        )}
         {isTransmission && (
           <button
             type="button"
@@ -837,10 +921,41 @@ export const PeersTabPanel: React.FC<PeersTabPanelProps> = ({
                       {p.client_name || <span className="text-[#555]">Unknown</span>}
                     </td>
 
-                    {/* IP:port — always visible */}
+                    {/* IP:port — always visible, with the block action (D24) */}
                     <td className="py-1.5 px-2 text-[#a3a3a3] whitespace-nowrap">
-                      {p.ip}
-                      <span className="text-[#555]">:{p.port}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span>
+                          {p.ip}
+                          <span className="text-[#555]">:{p.port}</span>
+                        </span>
+                        {torrentId && (() => {
+                          const isBlocked = blockedIps.has(p.ip);
+                          const action = peersTabBlockButton(p.ip, isBlocked, blockCapability, blockConfirmIp === p.ip);
+                          if (action.kind === 'none') return null;
+                          return (
+                            <button
+                              type="button"
+                              title={action.title}
+                              disabled={action.disabled || blockBusyIp !== null}
+                              onClick={() => {
+                                if (action.kind === 'block') void blockPeer(p.ip, p.port);
+                              }}
+                              className={`flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                                action.kind === 'blocked' || blockConfirmIp === p.ip
+                                  ? 'border-[#e50914] text-[#ff6b6b] bg-[#e50914]/10'
+                                  : 'border-[#555] text-[#a3a3a3] hover:text-white hover:border-[#888]'
+                              }`}
+                            >
+                              {blockBusyIp === p.ip ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Ban className="w-3 h-3" />
+                              )}
+                              {action.label}
+                            </button>
+                          );
+                        })()}
+                      </div>
                     </td>
 
                     {/* Locality */}
