@@ -1671,6 +1671,34 @@ fn persist_negotiated_port(db: &Arc<Database>, engine_dir: &Path, port: u16) {
     }
 }
 
+/// ASI-38: after a rename, update the torrent's metadata entry found by its
+/// lowercase info hash (NOT the numeric engine id the old code used) and
+/// persist it. The list renders `display_title` when no user override is set,
+/// so this is the field the rename must write. Returns whether an entry was
+/// found and updated.
+fn apply_rename_to_metadata(
+    first_torrent: Option<&serde_json::Value>,
+    cache: &Mutex<HashMap<String, TorrentDbMetadata>>,
+    db: &Database,
+    new_name: &str,
+) -> bool {
+    let Some(info_hash) = first_torrent
+        .and_then(|t| t.get("hashString"))
+        .and_then(|h| h.as_str())
+        .map(|h| h.to_lowercase())
+        .filter(|h| h.len() == 40)
+    else {
+        return false;
+    };
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(meta) = guard.get_mut(&info_hash) else {
+        return false;
+    };
+    meta.display_title = Some(new_name.to_string());
+    let _ = db.upsert_torrent_metadata(meta);
+    true
+}
+
 /// ASI-38: the list title is the first non-empty value after trimming among
 /// the user override, the provider title and the engine name. When all are
 /// empty it renders as "Unnamed torrent" plus the first 8 characters of the
@@ -3783,12 +3811,11 @@ impl TorrentEngine for TransmissionTorrentEngine {
         self.rpc_client
             .torrent_rename_path(id, current_name, new_name)?;
 
-        if let Ok(mut cache) = self.metadata_cache.lock() {
-            if let Some(meta) = cache.get_mut(id) {
-                meta.display_title = Some(new_name.to_string());
-                let _ = self.db.upsert_torrent_metadata(meta);
-            }
-        }
+        // ASI-38: the metadata cache is keyed by lowercase info_hash, not the
+        // numeric torrent id, so the lookup by `id` missed for every numeric id
+        // and the list kept showing the stale (possibly empty) metadata title
+        // after a rename.
+        apply_rename_to_metadata(torrents.first(), &self.metadata_cache, &self.db, new_name);
         Ok(())
     }
 
@@ -4900,6 +4927,40 @@ fn add_torrent_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_updates_metadata_by_info_hash_not_numeric_id() {
+        let db = crate::db::Database::new(std::path::Path::new(":memory:")).expect("db");
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        db.set_user_display_title(hash, "Old", true).unwrap();
+        // Unlock: an unlocked provider title is the case a rename must fix
+        // (a locked user override intentionally wins over the rename).
+        db.reset_user_display_title(hash).unwrap();
+        let meta = db.get_torrent_metadata(hash).unwrap().unwrap();
+        let cache = Mutex::new(HashMap::from([(hash.to_string(), meta)]));
+
+        // The engine reply: numeric id 5, hash uppercased.
+        let torrents = [json!({
+            "id": 5,
+            "hashString": "0123456789ABCDEF0123456789ABCDEF01234567",
+            "name": "Old Name"
+        })];
+        let updated = apply_rename_to_metadata(torrents.first(), &cache, &db, "New Name");
+        assert!(updated, "the metadata entry must be found by info hash");
+        let stored = db.get_torrent_metadata(hash).unwrap().unwrap();
+        assert_eq!(
+            stored.display_title.as_deref(),
+            Some("New Name"),
+            "the rename must reach the field the list renders"
+        );
+
+        // A torrent without a metadata row must not create one, and a reply
+        // without a usable hash must not match anything.
+        let other = [json!({ "id": 6, "hashString": "f".repeat(40) })];
+        assert!(!apply_rename_to_metadata(other.first(), &cache, &db, "N"));
+        let nohash = [json!({ "id": 7 })];
+        assert!(!apply_rename_to_metadata(nohash.first(), &cache, &db, "N"));
+    }
 
     #[test]
     fn display_title_prefers_first_non_empty_and_never_renders_empty() {
