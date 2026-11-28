@@ -214,7 +214,11 @@ pub fn save_media_metadata_and_poster(
     if is_hash {
         let hash = clean.to_lowercase();
         let _ = db.set_user_display_title(&hash, &title, true);
-        let _ = db.set_media_provider(&hash, &provider, &provider_id);
+        // ASI-38: a title-only save (no provider result selected) arrives as
+        // provider "custom" and must not write provider attribution.
+        if provider != "custom" {
+            let _ = db.set_media_provider(&hash, &provider, &provider_id);
+        }
         if let Some(ref p) = poster_url {
             let _ = db.set_torrent_poster(&hash, p);
         }
@@ -233,7 +237,10 @@ pub fn save_media_metadata_and_poster(
                 if let Some(ref sp) = m.save_path {
                     if sp == clean || clean.starts_with(sp) {
                         let _ = db.set_user_display_title(&h, &title, true);
-                        let _ = db.set_media_provider(&h, &provider, &provider_id);
+                        // Title-only save (provider "custom"): no attribution.
+                        if provider != "custom" {
+                            let _ = db.set_media_provider(&h, &provider, &provider_id);
+                        }
                         if let Some(ref p) = poster_url {
                             let _ = db.set_torrent_poster(&h, p);
                         }
