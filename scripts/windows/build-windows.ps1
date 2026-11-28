@@ -200,7 +200,7 @@ Write-Host "==> Toolchain pinned: $active (rustup shims: $cargoBinDir, source: $
 # "cd <checkout>" first); fail with that instruction instead of a cryptic
 # "not a git repository" from a wrong working directory.
 if (-not (git rev-parse --is-inside-work-tree 2>$null)) {
-    throw "not inside a git worktree: cd to the checkout root first (e.g. cd C:\nebulae-build-029\admin\checkout), then re-run this script."
+    throw "not inside a git worktree: cd to the checkout root first (e.g. cd C:\nebulae-dev\rc), then re-run this script."
 }
 $head = (git rev-parse HEAD).Trim()
 if ($head -ne $CommitSha.Trim()) {
@@ -265,6 +265,9 @@ Write-Host "==> Version gate passed: $($conf.version)."
 if ($LASTEXITCODE -ne 0) { throw "geo asset fetch/gate failed (exit $LASTEXITCODE)" }
 
 # --- 5. Compile gates (must pass BEFORE packaging). ---
+# cargo check and clippy cover every target (lib, bin, tests, examples) with
+# warnings denied: the build script, the lib and the test targets are linted
+# on this host, exactly as scripts/check-windows-target.sh does from a Mac.
 # Native tools write progress to stderr; with ErrorActionPreference=Stop, PowerShell
 # 5.1 turns the first 2>&1 stderr line into a terminating NativeCommandError, so the
 # gates would "fail" on cargo's normal output. Judge them by exit code only.
@@ -284,9 +287,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "node_modules"))) {
 }
 Push-Location (Join-Path $repoRoot "src-tauri")
 try {
-    cargo check 2>&1 | ForEach-Object { Write-Host "    $_" }
+    cargo check --all-targets 2>&1 | ForEach-Object { Write-Host "    $_" }
     if ($LASTEXITCODE -ne 0) { throw "cargo check failed" }
-    $clippyOut = @(cargo clippy 2>&1 | ForEach-Object { Write-Host "    $_"; "$_" })
+    $clippyOut = @(cargo clippy --all-targets -- -D warnings 2>&1 | ForEach-Object { Write-Host "    $_"; "$_" })
     if ($LASTEXITCODE -ne 0) {
         if (($clippyOut -join "`n") -match "cargo-clippy(\.exe)? is not installed") {
             throw ("the clippy component is missing from the pinned toolchain (Supermicro 2026-11-28). This script installs nothing: " +
