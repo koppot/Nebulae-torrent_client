@@ -112,7 +112,9 @@ export const CreateTorrentModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    // Between "created" and the dialog closing (1.5 s) the job is over, but a
+    // second submit would create the same torrent again.
+    if (isSubmitting || statusMessage?.type === 'ok') return;
     // Validate BEFORE any running state: a rejected form must not look like a job.
     const check = validateCreateInput(sourcePath, trackers);
     if (!check.ok) {
@@ -418,7 +420,7 @@ export const CreateTorrentModal: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !sourcePath.trim()}
+              disabled={isSubmitting || statusMessage?.type === 'ok' || !sourcePath.trim()}
               className="px-5 py-1.5 rounded-lg bg-[#e50914] hover:bg-[#f40612] disabled:opacity-40 text-white font-semibold transition flex items-center gap-1.5 shadow"
             >
               {isSubmitting ? (

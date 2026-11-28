@@ -120,6 +120,9 @@ test('dialog source: validation before the job, edits clear the message, reopen 
   assert.match(src, /setTrackers\(e\.target\.value\);\s*setStatusMessage\(null\)/);
   // reopen clears the message and re-reads the backend state
   assert.match(src, /if \(!showCreateTorrent\) return;\s*setStatusMessage\(null\);\s*void syncCreateTorrentRunning\(\)/);
+  // no second submit while the "created" message waits for the dialog to close
+  assert.match(submit, /if \(isSubmitting \|\| statusMessage\?\.type === 'ok'\) return;/);
+  assert.match(src, /disabled=\{isSubmitting \|\| statusMessage\?\.type === 'ok' \|\| !sourcePath\.trim\(\)\}/);
   // both Cancel and the X go through handleCancel
   assert.equal((src.match(/onClick=\{handleCancel\}/g) || []).length, 2);
 });
