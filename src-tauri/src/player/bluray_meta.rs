@@ -238,6 +238,22 @@ struct NativeMplsInfo {
     subs: Vec<String>,
     chapters_ms: Vec<i64>,
     is_uhd: bool,
+    /// True only when every play item's STN table was read completely and every
+    /// primary video stream is MPEG-2, AVC or VC-1 at 1080 or lower.
+    legacy_hd_only: bool,
+}
+
+/// STN video coding types (libbluray `bd_stream_type_e`) that cannot carry UHD.
+const CODING_MPEG2: u8 = 0x02;
+const CODING_AVC: u8 = 0x1B;
+const CODING_VC1: u8 = 0xEA;
+
+/// Proves a video stream is a legacy codec at 1080 or lower. `format` is the
+/// high nibble of the STN attribute byte (libbluray `bd_video_format_e`):
+/// 1..=6 are 480i, 576i, 480p, 1080i, 720p, 1080p. 7 (576p per libbluray) and
+/// 8 (2160p) are deliberately not proven, so they take the full probe.
+fn is_legacy_hd_video(coding_type: u8, format: u8) -> bool {
+    matches!(coding_type, CODING_MPEG2 | CODING_AVC | CODING_VC1) && (1..=6).contains(&format)
 }
 
 fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
@@ -272,6 +288,8 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
     let mut all_audio: Vec<String> = Vec::new();
     let mut all_subs: Vec<String> = Vec::new();
     let mut is_uhd = is_uhd_header;
+    let mut legacy_hd_only = !is_uhd_header && nitems > 0;
+    let mut items_seen = 0usize;
 
     struct PlayItemTiming {
         tin: u64,
@@ -288,6 +306,10 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
             break;
         }
         let item_data = &d[pos + 2..pos + 2 + item_len];
+        items_seen += 1;
+        if item_data.len() < 34 {
+            legacy_hd_only = false;
+        }
         if item_data.len() >= 20 {
             let tin =
                 u32::from_be_bytes([item_data[12], item_data[13], item_data[14], item_data[15]])
@@ -305,21 +327,29 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
         }
         if item_data.len() >= 34 {
             let stn_len = u16::from_be_bytes([item_data[32], item_data[33]]) as usize;
+            if 34 + stn_len > item_data.len() || stn_len < 14 {
+                legacy_hd_only = false;
+            }
             if 34 + stn_len <= item_data.len() {
                 let stn = &item_data[34..34 + stn_len];
                 if stn.len() >= 14 {
                     let num_video = stn[2] as usize;
+                    if num_video == 0 {
+                        legacy_hd_only = false;
+                    }
                     let num_audio = stn[3] as usize;
                     let num_pg = stn[4] as usize;
 
                     let mut sp = 14;
                     for _ in 0..num_video {
                         if sp >= stn.len() {
+                            legacy_hd_only = false;
                             break;
                         }
                         let elen = stn[sp] as usize;
                         sp += 1 + elen;
                         if sp >= stn.len() {
+                            legacy_hd_only = false;
                             break;
                         }
                         let alen = stn[sp] as usize;
@@ -330,7 +360,14 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
                                 if fmt == 7 {
                                     is_uhd = true;
                                 }
+                                if !is_legacy_hd_video(attr[0], fmt) {
+                                    legacy_hd_only = false;
+                                }
+                            } else {
+                                legacy_hd_only = false;
                             }
+                        } else {
+                            legacy_hd_only = false;
                         }
                         sp += 1 + alen;
                     }
@@ -384,10 +421,15 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
                     if item_subs.len() > all_subs.len() {
                         all_subs = item_subs;
                     }
+                } else {
+                    legacy_hd_only = false;
                 }
             }
         }
         pos += 2 + item_len;
+    }
+    if items_seen != nitems {
+        legacy_hd_only = false;
     }
 
     let duration_ms = (total_ticks / 45) as i64;
@@ -425,24 +467,42 @@ fn parse_mpls_file(path: &Path) -> Option<NativeMplsInfo> {
         subs: all_subs,
         chapters_ms,
         is_uhd,
+        legacy_hd_only,
     })
 }
 
-fn parse_disc_playlists(disc_path: &str) -> Vec<NativeMplsInfo> {
+struct DiscPlaylistScan {
+    /// Playlists with audio or subtitle streams (what the player uses).
+    playlists: Vec<NativeMplsInfo>,
+    /// True only when every `.mpls` file on the disc was read and proven to hold
+    /// nothing but MPEG-2/AVC/VC-1 video at 1080 or lower.
+    proves_legacy_hd_only: bool,
+}
+
+fn scan_disc_playlists(disc_path: &str) -> DiscPlaylistScan {
+    let mut scan = DiscPlaylistScan {
+        playlists: Vec::new(),
+        proves_legacy_hd_only: false,
+    };
     let root = Path::new(disc_path);
     let playlist_dir = if root.join("BDMV").join("PLAYLIST").is_dir() {
         root.join("BDMV").join("PLAYLIST")
     } else if root.join("PLAYLIST").is_dir() {
         root.join("PLAYLIST")
     } else {
-        return Vec::new();
+        return scan;
     };
 
-    let mut list = Vec::new();
     if let Ok(entries) = std::fs::read_dir(playlist_dir) {
+        let mut unreadable_entry = false;
         let mut paths: Vec<_> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
+            .filter_map(|e| match e {
+                Ok(e) => Some(e.path()),
+                Err(_) => {
+                    unreadable_entry = true;
+                    None
+                }
+            })
             .filter(|p| {
                 p.extension()
                     .and_then(|ext| ext.to_str())
@@ -451,15 +511,25 @@ fn parse_disc_playlists(disc_path: &str) -> Vec<NativeMplsInfo> {
             })
             .collect();
         paths.sort();
+        let mut all_legacy = !unreadable_entry && !paths.is_empty();
         for p in paths {
-            if let Some(info) = parse_mpls_file(&p) {
-                if !info.audio.is_empty() || !info.subs.is_empty() {
-                    list.push(info);
+            match parse_mpls_file(&p) {
+                Some(info) => {
+                    all_legacy &= info.legacy_hd_only;
+                    if !info.audio.is_empty() || !info.subs.is_empty() {
+                        scan.playlists.push(info);
+                    }
                 }
+                None => all_legacy = false,
             }
         }
+        scan.proves_legacy_hd_only = all_legacy;
     }
-    list
+    scan
+}
+
+fn parse_disc_playlists(disc_path: &str) -> Vec<NativeMplsInfo> {
+    scan_disc_playlists(disc_path).playlists
 }
 
 /// Clip names (e.g. "00005") that a playlist's play items reference.
@@ -1037,28 +1107,53 @@ pub fn disc_title_dump(disc_path: &str) -> Result<String, String> {
 /// Returns true if any clip has format == 7 (2160p UHD), color_space == 2 (BT.2020),
 /// or dynamic_range_type > 0 (HDR10/Dolby Vision/Philips HDR).
 pub fn is_disc_uhd_or_hdr(disc_path: &str) -> bool {
+    is_disc_uhd_or_hdr_with(disc_path, probe_disc_with_libbluray)
+}
+
+/// Decision logic of [`is_disc_uhd_or_hdr`] with the libbluray probe injected so
+/// tests can observe whether it ran. Results match rev2 (v0.2.8 build 7557ccc):
+/// an `.mpls` UHD flag returns true, anything else runs the full probe. The one
+/// exception is a disc whose `.mpls` files provably hold only MPEG-2/AVC/VC-1
+/// video at 1080 or lower, which skips the slow `bd_open` title scan. HEVC, any
+/// 2160 or unknown format, and any unreadable or unparseable playlist run the
+/// full probe.
+fn is_disc_uhd_or_hdr_with(disc_path: &str, probe: impl FnOnce(&str) -> bool) -> bool {
     let t_start = std::time::Instant::now();
-    let playlists = parse_disc_playlists(disc_path);
+    let scan = scan_disc_playlists(disc_path);
     let mpls_scan_ms = t_start.elapsed().as_millis();
 
-    // If the .mpls scan parsed playlists, it has inspected every video stream.
-    // Return immediately without running the slow bd_open fallback.
-    if !playlists.is_empty() {
-        let is_uhd = playlists.iter().any(|pl| pl.is_uhd);
+    if scan.playlists.iter().any(|pl| pl.is_uhd) {
         tracing::info!(
-            "[disc-diag] is_disc_uhd_or_hdr: path='{}' playlists={} is_uhd={} (mpls_scan_ms={}ms, skipped bd_open fallback)",
+            "[disc-diag] is_disc_uhd_or_hdr: path='{}' playlists={} is_uhd=true (mpls_scan_ms={}ms)",
             disc_path,
-            playlists.len(),
-            is_uhd,
+            scan.playlists.len(),
             mpls_scan_ms
         );
-        return is_uhd;
+        return true;
     }
 
-    tracing::warn!(
-        "[disc-diag] is_disc_uhd_or_hdr: .mpls scan found 0 playlists for '{}'; falling back to bd_open probe",
-        disc_path
+    if scan.proves_legacy_hd_only {
+        tracing::info!(
+            "[disc-diag] is_disc_uhd_or_hdr: path='{}' every playlist is MPEG-2/AVC/VC-1 at <=1080; skipped bd_open probe (mpls_scan_ms={}ms)",
+            disc_path,
+            mpls_scan_ms
+        );
+        return false;
+    }
+
+    tracing::info!(
+        "[disc-diag] is_disc_uhd_or_hdr: path='{}' playlists={} not proven SD/HD legacy; running bd_open probe (mpls_scan_ms={}ms)",
+        disc_path,
+        scan.playlists.len(),
+        mpls_scan_ms
     );
+    probe(disc_path)
+}
+
+/// Full detection through libbluray titles and clips: format 7, BT.2020 color
+/// space, or any HDR dynamic range type.
+fn probe_disc_with_libbluray(disc_path: &str) -> bool {
+    let t_start = std::time::Instant::now();
     let t_fallback = std::time::Instant::now();
     let _probe_guard = BD_PROBE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let is_uhd = unsafe {
@@ -1409,23 +1504,237 @@ mod tests {
         }
     }
 
+    /// One-play-item MPLS with an English audio track so the playlist is kept.
+    fn probe_mpls(header: &[u8; 8], video_attr: &[u8]) -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend_from_slice(header);
+        data.extend_from_slice(&40u32.to_be_bytes());
+        data.extend_from_slice(&0u32.to_be_bytes());
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(&[0u8; 4]);
+        data.extend_from_slice(&[0u8; 2]);
+        data.extend_from_slice(&1u16.to_be_bytes());
+        data.extend_from_slice(&0u16.to_be_bytes());
+
+        let mut item = Vec::new();
+        item.extend_from_slice(b"00001M2TS");
+        item.extend_from_slice(&[0u8; 3]);
+        item.extend_from_slice(&0u32.to_be_bytes());
+        item.extend_from_slice(&(45000u32 * 100).to_be_bytes());
+        item.extend_from_slice(&[0u8; 12]);
+
+        let mut stn = Vec::new();
+        stn.extend_from_slice(&[0u8; 2]);
+        stn.push(1);
+        stn.push(1);
+        stn.push(0);
+        stn.extend_from_slice(&[0u8; 9]);
+        stn.push(1);
+        stn.push(0);
+        stn.push(video_attr.len() as u8);
+        stn.extend_from_slice(video_attr);
+        stn.push(1);
+        stn.push(0);
+        stn.push(5);
+        stn.extend_from_slice(&[0x81, 0x31, b'e', b'n', b'g']);
+
+        item.extend_from_slice(&(stn.len() as u16).to_be_bytes());
+        item.extend_from_slice(&stn);
+        data.extend_from_slice(&(item.len() as u16).to_be_bytes());
+        data.extend_from_slice(&item);
+        data
+    }
+
+    fn probe_disc(name: &str, playlists: &[Vec<u8>]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "nebulae_probe_{}_{}_{}",
+            name,
+            std::process::id(),
+            std::thread::current()
+                .name()
+                .unwrap_or("t")
+                .replace("::", "_")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("BDMV").join("PLAYLIST");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (i, pl) in playlists.iter().enumerate() {
+            std::fs::write(dir.join(format!("{:05}.mpls", i)), pl).unwrap();
+        }
+        root
+    }
+
+    /// rev2 (build 7557ccc): any `.mpls` UHD flag is true, otherwise always probe.
+    fn rev2_result(disc: &str, probe: impl FnOnce(&str) -> bool) -> bool {
+        if parse_disc_playlists(disc).iter().any(|pl| pl.is_uhd) {
+            return true;
+        }
+        probe(disc)
+    }
+
+    /// Returns (result, probe_ran) for the current implementation.
+    fn run_probe(disc: &str, probe_value: bool) -> (bool, bool) {
+        let ran = std::cell::Cell::new(false);
+        let result = is_disc_uhd_or_hdr_with(disc, |_| {
+            ran.set(true);
+            probe_value
+        });
+        (result, ran.get())
+    }
+
+    const AVC_1080P: [u8; 2] = [0x1b, 0x61];
+    const AVC_1080I: [u8; 2] = [0x1b, 0x41];
+    const MPEG2_480I: [u8; 2] = [0x02, 0x11];
+    const VC1_720P: [u8; 2] = [0xea, 0x51];
+    const HEVC_2160P: [u8; 2] = [0x24, 0x81];
+    const HEVC_1080P: [u8; 2] = [0x24, 0x61];
+
     #[test]
-    fn test_is_disc_uhd_or_hdr() {
-        let patlabor =
-            "/Volumes/300TB/UHD/Patlabor 2 the Movie (2002) UHD/PATLABOR2_THE_MOVIE_4K_UHD";
-        if std::path::Path::new(patlabor).exists() {
-            assert!(
-                is_disc_uhd_or_hdr(patlabor),
-                "Patlabor 2 must be detected as UHD/HDR"
-            );
+    fn probe_skips_fallback_for_1080p_avc_disc() {
+        let disc = probe_disc("avc1080", &[probe_mpls(b"MPLS0200", &AVC_1080P)]);
+        let d = disc.to_str().unwrap();
+        assert_eq!(run_probe(d, false), (false, false), "probe must be skipped");
+        assert_eq!(run_probe(d, false).0, rev2_result(d, |_| false));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_skips_fallback_for_every_legacy_codec_at_or_below_1080() {
+        for (name, attr) in [
+            ("avc1080i", AVC_1080I),
+            ("mpeg2", MPEG2_480I),
+            ("vc1", VC1_720P),
+        ] {
+            let disc = probe_disc(name, &[probe_mpls(b"MPLS0200", &attr)]);
+            let d = disc.to_str().unwrap();
+            assert_eq!(run_probe(d, false), (false, false), "{name} must skip");
+            let _ = std::fs::remove_dir_all(&disc);
         }
-        let fuuka = "/Volumes/300TB/Blu-ray/Fuuka (2017) Funimation/FUUKA_CS_D1";
-        if std::path::Path::new(fuuka).exists() {
-            assert!(
-                !is_disc_uhd_or_hdr(fuuka),
-                "Fuuka D1 must NOT be detected as UHD/HDR"
+    }
+
+    #[test]
+    fn probe_hevc_2160_disc_with_uhd_header_is_uhd_as_in_rev2() {
+        let disc = probe_disc("hevc2160hdr", &[probe_mpls(b"MPLS0300", &HEVC_2160P)]);
+        let d = disc.to_str().unwrap();
+        assert_eq!(run_probe(d, false), (true, false));
+        assert_eq!(run_probe(d, false).0, rev2_result(d, |_| false));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_runs_fallback_for_hevc_2160_disc_without_uhd_header() {
+        let disc = probe_disc("hevc2160", &[probe_mpls(b"MPLS0200", &HEVC_2160P)]);
+        let d = disc.to_str().unwrap();
+        assert_eq!(run_probe(d, true), (true, true));
+        assert_eq!(run_probe(d, false), (false, true));
+        assert_eq!(run_probe(d, true).0, rev2_result(d, |_| true));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_runs_fallback_for_2160_format_in_legacy_header() {
+        // Format nibble 8 (2160p per libbluray) with an AVC coding type and a
+        // non-UHD header: .mpls does not flag it, so the full probe decides.
+        let disc = probe_disc("fmt8", &[probe_mpls(b"MPLS0200", &[0x1b, 0x81])]);
+        let d = disc.to_str().unwrap();
+        assert_eq!(run_probe(d, true), (true, true));
+        assert_eq!(run_probe(d, false), (false, true));
+        assert_eq!(run_probe(d, true).0, rev2_result(d, |_| true));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_runs_fallback_for_1080p_hevc_hdr_disc() {
+        let disc = probe_disc("hevc1080", &[probe_mpls(b"MPLS0200", &HEVC_1080P)]);
+        let d = disc.to_str().unwrap();
+        // HDR is only visible to the libbluray probe; its answer must be returned.
+        assert_eq!(run_probe(d, true), (true, true));
+        assert_eq!(run_probe(d, false), (false, true));
+        assert_eq!(run_probe(d, true).0, rev2_result(d, |_| true));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_runs_fallback_for_unparseable_or_unknown_playlists() {
+        let good = probe_mpls(b"MPLS0200", &AVC_1080P);
+        let mut truncated = good.clone();
+        truncated.truncate(60);
+        let cases: Vec<(&str, Vec<Vec<u8>>)> = vec![
+            (
+                "garbage",
+                vec![
+                    good.clone(),
+                    b"not a playlist at all, but long enough to pass the size gate".to_vec(),
+                ],
+            ),
+            ("truncated", vec![good.clone(), truncated]),
+            (
+                "unknown_coding",
+                vec![probe_mpls(b"MPLS0200", &[0x77, 0x61])],
+            ),
+            (
+                "unknown_format",
+                vec![probe_mpls(b"MPLS0200", &[0x1b, 0x01 & 0x0f])],
+            ),
+            ("empty", vec![]),
+        ];
+        for (name, playlists) in cases {
+            let disc = probe_disc(name, &playlists);
+            let d = disc.to_str().unwrap();
+            assert_eq!(
+                run_probe(d, true),
+                (true, true),
+                "{name} must run the probe"
             );
+            assert_eq!(run_probe(d, true).0, rev2_result(d, |_| true), "{name}");
+            let _ = std::fs::remove_dir_all(&disc);
         }
+    }
+
+    #[test]
+    fn probe_one_uhd_playlist_among_avc_playlists_stays_uhd() {
+        let disc = probe_disc(
+            "mixed",
+            &[
+                probe_mpls(b"MPLS0200", &AVC_1080P),
+                probe_mpls(b"MPLS0200", &[0x1b, 0x71]),
+            ],
+        );
+        let d = disc.to_str().unwrap();
+        assert_eq!(run_probe(d, false), (true, false));
+        assert_eq!(run_probe(d, false).0, rev2_result(d, |_| false));
+        let _ = std::fs::remove_dir_all(&disc);
+    }
+
+    #[test]
+    fn probe_skip_requires_every_playlist_including_those_without_audio() {
+        // A HEVC playlist with no audio or subs is dropped from the player list
+        // but must still stop the skip.
+        let mut hevc_silent = probe_mpls(b"MPLS0200", &HEVC_1080P);
+        // Turn the audio count in the STN table to zero by blanking the audio entry.
+        let pos = hevc_silent.len() - 8; // entry len, 0, alen, 5 bytes of attr
+        hevc_silent.truncate(pos);
+        let item_len_pos = 40 + 4 + 2 + 2 + 2;
+        let old_item_len =
+            u16::from_be_bytes([hevc_silent[item_len_pos], hevc_silent[item_len_pos + 1]]);
+        let new_item_len = old_item_len - 8;
+        hevc_silent[item_len_pos..item_len_pos + 2].copy_from_slice(&new_item_len.to_be_bytes());
+        let stn_len_pos = item_len_pos + 2 + 32;
+        let old_stn = u16::from_be_bytes([hevc_silent[stn_len_pos], hevc_silent[stn_len_pos + 1]]);
+        hevc_silent[stn_len_pos..stn_len_pos + 2].copy_from_slice(&(old_stn - 8).to_be_bytes());
+        hevc_silent[stn_len_pos + 2 + 3] = 0; // audio count
+        let disc = probe_disc(
+            "silent_hevc",
+            &[probe_mpls(b"MPLS0200", &AVC_1080P), hevc_silent],
+        );
+        let d = disc.to_str().unwrap();
+        assert_eq!(
+            parse_disc_playlists(d).len(),
+            1,
+            "silent playlist is not listed"
+        );
+        assert_eq!(run_probe(d, true), (true, true));
+        let _ = std::fs::remove_dir_all(&disc);
     }
 
     #[test]
