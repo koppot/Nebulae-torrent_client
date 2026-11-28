@@ -618,7 +618,7 @@ export const SettingsModal: React.FC = () => {
                       <div>
                         <span className="text-white font-medium">Automatically check for updates (recommended)</span>
                         <span className="block text-[11px] text-[#8c8c8c] mt-0.5">
-                          Periodically checks for signed releases and notifies when an update is available without downloading or installing in the background.
+                          Checks for signed releases and shows when a newer version is available. Nebulae never downloads or installs an update without your action, and a version-only check still runs when this is off.
                           On Linux Debian/RPM installations, updates are managed by your system package manager.
                         </span>
                       </div>
