@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Exact source SHA/ref to build (the agreed candidate)'
+        description: 'Exact 40-character source SHA to build (the agreed candidate); branches and tags are refused'
         required: true
         type: string
       legs:
@@ -32,6 +32,16 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
+      - name: Require an exact 40-character source SHA
+        shell: bash
+        env:
+          REF: ${{ github.event.inputs.ref }}
+        run: |
+          if ! printf '%s' "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::ref must be the exact 40-character lowercase SHA of the agreed candidate; branches and tags are refused"
+            exit 1
+          fi
+
       - id: m
         shell: bash
         env:
@@ -89,8 +99,20 @@ jobs:
       - name: Record source identity
         shell: bash
         run: |
-          echo "CANDIDATE_SHA=$(git rev-parse HEAD)" | tee candidate-source.txt
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "$CANDIDATE_REF" ]; then
+            echo "::error::checked out $HEAD_SHA, expected the requested SHA $CANDIDATE_REF"
+            exit 1
+          fi
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::fresh checkout is not clean"
+            exit 1
+          fi
+          echo "CANDIDATE_SHA=$HEAD_SHA" | tee candidate-source.txt
           git log -1 --format='%H%n%ci%n%s' >> candidate-source.txt
+          echo "GIT_STATUS_BEFORE=" >> candidate-source.txt
 
       - name: Setup Node.js & pnpm
         uses: pnpm/action-setup@v4
@@ -254,13 +276,17 @@ jobs:
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
         run: |
-          rm -rf src-tauri/transmission-staging-appimage
+          # Staged outside the checkout, and the tracked engine/.gitkeep put back,
+          # so the worktree stays clean for the build ID and the after-build check.
+          STAGE="${{ runner.temp }}/appimage-staging"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
           if [ -d src-tauri/resources/engine ]; then
-            mv src-tauri/resources/engine src-tauri/transmission-staging-appimage
+            mv src-tauri/resources/engine "$STAGE/transmission-staging"
+            git restore -- src-tauri/resources/engine/.gitkeep
           fi
-          rm -rf src-tauri/vlc-staging-appimage src-tauri/jre-staging-appimage
-          mv src-tauri/resources/vlc src-tauri/vlc-staging-appimage
-          mv src-tauri/resources/jre src-tauri/jre-staging-appimage
+          mv src-tauri/resources/vlc "$STAGE/vlc-staging"
+          mv src-tauri/resources/jre "$STAGE/jre-staging"
           pnpm tauri build --bundles appimage
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
@@ -272,10 +298,11 @@ jobs:
           "$APPIMAGE_PATH" --appimage-extract > /dev/null
           mkdir -p squashfs-root/usr/share/nebulae/resources/engine
           rm -rf squashfs-root/usr/share/nebulae/resources/engine
-          cp -a src-tauri/transmission-staging-appimage/. squashfs-root/usr/share/nebulae/resources/engine/
+          STAGE="${{ runner.temp }}/appimage-staging"
+          cp -a "$STAGE/transmission-staging/." squashfs-root/usr/share/nebulae/resources/engine/
           rm -rf squashfs-root/usr/share/nebulae/resources/vlc squashfs-root/usr/share/nebulae/resources/jre
-          cp -a src-tauri/vlc-staging-appimage squashfs-root/usr/share/nebulae/resources/vlc
-          cp -a src-tauri/jre-staging-appimage squashfs-root/usr/share/nebulae/resources/jre
+          cp -a "$STAGE/vlc-staging" squashfs-root/usr/share/nebulae/resources/vlc
+          cp -a "$STAGE/jre-staging" squashfs-root/usr/share/nebulae/resources/jre
           if [ ! -f squashfs-root/usr/share/nebulae/resources/engine/transmission/transmission-daemon ]; then
             echo "ERROR: transmission-daemon missing from AppImage engine staging"
             find squashfs-root/usr/share/nebulae/resources/ -maxdepth 3 | head -30
@@ -313,11 +340,10 @@ jobs:
           Write-Host "==> Verifying git status --porcelain before build..."
           $rawStatus = git status --porcelain
           if ($rawStatus) {
-            Write-Host "WARNING: untracked or modified files present:"
             Write-Host ($rawStatus | Out-String)
-          } else {
-            Write-Host "Worktree is 100% clean."
+            throw "FATAL: worktree is not clean before compilation; the build ID would not be <sha>-clean."
           }
+          Write-Host "Worktree is 100% clean."
 
       # tauri.conf.json's "resources/**/*" glob copies hidden files too, so a
       # .DS_Store left by Finder in src-tauri/resources would end up inside the
@@ -343,6 +369,17 @@ jobs:
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
           ./scripts/verify-macos-app.sh "$APP_DIR"
+
+      - name: Verify clean worktree after the build (L-064 b)
+        shell: bash
+        run: |
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::worktree is not clean after the build; this output cannot carry a <sha>-clean build ID"
+            exit 1
+          fi
+          echo "GIT_STATUS_AFTER=" >> candidate-source.txt
 
       - name: Prepare candidate artifact (macOS)
         if: runner.os == 'macOS'
@@ -480,12 +517,46 @@ jobs:
             cp "$APPIMAGE_SIG" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig"
           fi
 
+      - name: Embedded build ID pre-check (L-064 a) and non-release marker
+        shell: bash
+        run: |
+          shopt -s nullglob
+          CANDIDATE_SHA="$(git rev-parse HEAD)"
+          ASSETS=()
+          for f in nebulae-linux-x86_64 nebulae.exe Nebulae-Windows-x64-portable.zip *-app.zip *-app.tar.gz; do
+            [ -f "$f" ] && ASSETS+=("$f")
+          done
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::no binary-bearing asset was produced, so no embedded build ID could be checked"
+            exit 1
+          fi
+          python3 - scripts/verify-release-provenance.py "$CANDIDATE_SHA" "${ASSETS[@]}" <<'PY'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("vrp", sys.argv[1])
+          vrp = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(vrp)
+          sha, errs = sys.argv[2], []
+          for asset in sys.argv[3:]:
+              vrp.check_asset(asset, sha, errs)
+          for e in errs:
+              print("FAIL", e)
+          sys.exit(1 if errs else 0)
+          PY
+          {
+            echo "NOT A RELEASE ASSET. Workflow artifact for agent verification only."
+            echo "source sha: $CANDIDATE_SHA"
+            echo "embedded build ID <sha>-clean verified in: ${ASSETS[*]}"
+            echo "NOT checked here: DMG, NSIS installer, deb, rpm and AppImage containers (verify their extracted payloads), gates incl. baseline comparison and package manifest (c), UNVERIFIED items (d); the macOS x64 app verification is non-blocking."
+            echo "Publishing requires scripts/verify-release-provenance.py to pass with a complete build record."
+          } > NOT-A-RELEASE-ASSET.txt
+
       - name: Upload candidate artifacts
         uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ github.run_id }}-${{ matrix.artifact_name }}
           path: |
             candidate-source.txt
+            NOT-A-RELEASE-ASSET.txt
             ${{ matrix.artifact_name }}*
             Nebulae-Windows-x64-portable*
             Nebulae-Linux*
@@ -497,5 +568,5 @@ jobs:
             *.AppImage*
             *.tar.gz*
             *.sig
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
