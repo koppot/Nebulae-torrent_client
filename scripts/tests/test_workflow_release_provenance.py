@@ -3,10 +3,9 @@ release action) unless scripts/verify-release-provenance.py ran first, in the
 same step before the command or in an earlier step of the same job, with a
 failing exit that stops the job.
 
-One private test-build workflow below still attaches to the standing DRAFT
-release "test-builds" with no provenance gate. That is a recorded owner
-decision (see the review notes in Notion), not an oversight: the allowlist is
-the only place such a workflow may be named, and a new workflow is never added.
+The allowlist is empty and must stay empty: no workflow may attach anything
+to a release without the provenance gate. The two former test-builds
+publishers were changed to workflow-artifact-only uploads (round 5 item 13).
 
 Run: python3 -m pytest scripts/tests/test_workflow_release_provenance.py
 """
@@ -20,9 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 # name -> why it is allowed to publish to the private draft without the gate
-UNGATED_DRAFT_TEST_WORKFLOWS = {
-    "build-windows-updater-test.yml": "draft release test-builds (private, never published)",
-}
+UNGATED_DRAFT_TEST_WORKFLOWS = {}
 
 MUTATION_RE = re.compile(r"\bgh\s+release\s+(create|edit|upload|delete)\b")
 RELEASE_ACTION_RE = re.compile(
@@ -137,6 +134,10 @@ class WorkflowsAreGated(unittest.TestCase):
             text = (WORKFLOWS / name).read_text(encoding="utf-8")
             self.assertTrue(MUTATION_RE.search(text), f"{name} no longer mutates a release: drop it from the allowlist")
             self.assertIn("test-builds", text)
+
+    def test_no_workflow_targets_the_test_builds_draft(self):
+        for wf in sorted(WORKFLOWS.glob("*.yml")):
+            self.assertNotIn("test-builds", wf.read_text(encoding="utf-8"), wf.name)
 
     def test_release_yml_is_covered_and_not_vacuous(self):
         doc = load(WORKFLOWS / "release.yml")

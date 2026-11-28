@@ -228,6 +228,28 @@ class BuildTestWorkflow(unittest.TestCase):
         self.assertTrue(up["with"]["name"].startswith("NOT-A-RELEASE-"))
         self.assertEqual(up["with"]["if-no-files-found"], "error")
 
+class WindowsUpdaterTestWorkflow(unittest.TestCase):
+    """build-windows-updater-test.yml: updater test installers stay workflow artifacts."""
+
+    def setUp(self):
+        self.doc = load("build-windows-updater-test.yml")
+        self.text = text("build-windows-updater-test.yml")
+
+    def test_no_release_mutation_remains(self):
+        self.assertNotIn("gh release", self.text)
+        self.assertEqual(self.doc["jobs"]["build-windows"]["permissions"]["contents"], "read")
+
+    def test_output_is_marked_not_a_release_and_uploaded_as_artifact(self):
+        names = step_names(self.doc, "build-windows")
+        mark = names.index("Mark as non-release test build")
+        upload = names.index("Upload Artifacts to Run")
+        self.assertLess(mark, upload)
+        run = step(self.doc, "build-windows", "Mark as non-release test build")["run"]
+        self.assertIn("NOT A RELEASE ASSET", run)
+        up = step(self.doc, "build-windows", "Upload Artifacts to Run")
+        self.assertTrue(up["with"]["name"].startswith("NOT-A-RELEASE-"))
+        self.assertEqual(up["with"]["if-no-files-found"], "error")
+
 
 if __name__ == "__main__":
     unittest.main()
