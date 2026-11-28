@@ -30,5 +30,18 @@ class WindowsTargetCheck(unittest.TestCase):
         self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-4000:])
 
 
+class BuildScriptHostCfg(unittest.TestCase):
+    """A build script's #[cfg(target_os)] describes the host, so code gated that
+    way is never compiled or linted by a cross-target check (the build.rs
+    collapsible_if that only Supermicro saw). Select by CARGO_CFG_TARGET_OS."""
+
+    def test_build_rs_has_no_host_cfg(self):
+        path = os.path.join(ROOT, "src-tauri", "build.rs")
+        with open(path, encoding="utf-8") as fh:
+            lines = [l for l in fh.read().splitlines() if not l.lstrip().startswith("//")]
+        bad = [l for l in lines if "cfg(" in l and "target_os" in l or "cfg!(" in l]
+        self.assertEqual(bad, [], "host cfg in build.rs; use CARGO_CFG_TARGET_OS: %r" % bad)
+
+
 if __name__ == "__main__":
     unittest.main()
