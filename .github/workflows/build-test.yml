@@ -18,8 +18,9 @@ jobs:
       contents: read
     env:
       WINDOWS_SIGN_PROVIDER: 'none'
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # This workflow also runs on push, so it gets no production signing or
+      # updater secret. Builds disable updater artifacts
+      # (src-tauri/tauri.no-updater.conf.json) and carry no updater signature.
     strategy:
       fail-fast: false
       matrix:
@@ -198,7 +199,7 @@ jobs:
       # --- Linux split build ------------------------------------------------
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
-        run: pnpm tauri build --bundles deb,rpm
+        run: pnpm tauri build --bundles deb,rpm --config src-tauri/tauri.no-updater.conf.json
 
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
@@ -210,7 +211,7 @@ jobs:
           rm -rf src-tauri/vlc-staging-appimage src-tauri/jre-staging-appimage
           mv src-tauri/resources/vlc src-tauri/vlc-staging-appimage
           mv src-tauri/resources/jre src-tauri/jre-staging-appimage
-          pnpm tauri build --bundles appimage
+          pnpm tauri build --bundles appimage --config src-tauri/tauri.no-updater.conf.json
 
       - name: Inject bundled player + engine into AppImage
         if: runner.os == 'Linux'
@@ -244,7 +245,7 @@ jobs:
       # --- macOS / Windows Build --------------------------------------------
       - name: Build Tauri Application
         if: runner.os != 'Linux'
-        run: pnpm tauri build ${{ matrix.args }}
+        run: pnpm tauri build ${{ matrix.args }} --config src-tauri/tauri.no-updater.conf.json
 
       # --- Post-Build Package Contents Verification -------------------------
       - name: Verify Package Contents (macOS)
@@ -355,21 +356,6 @@ jobs:
           }
           Copy-Item $exe.FullName -Destination 'Nebulae-Setup-x64.exe' -Force
 
-          # Require signature strictly adjacent to the selected installer
-          $adjacentSigPath = "$($exe.FullName).sig"
-          if (-not (Test-Path $adjacentSigPath)) {
-            throw "FATAL: Required signature adjacent to installer missing: $adjacentSigPath"
-          }
-          $sig = Get-Item $adjacentSigPath
-
-          # Pre-publication verification: signature trusted comment must match installer file
-          $sigContent = Get-Content -Raw $sig.FullName
-          $sigDecoded = try { [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($sigContent.Trim())) } catch { $sigContent }
-          if ($sigDecoded -notmatch [regex]::Escape($exe.Name)) {
-            throw "FATAL: Signature trusted comment does not match installer file '$($exe.Name)'. Refusing to publish unverified signature."
-          }
-          Write-Host "SUCCESS: Verified adjacent signature ($($sig.FullName)) matches installer ($($exe.Name))."
-
           $bin = Get-ChildItem -Path "src-tauri\target" -Recurse -Filter "nebulae.exe" | Select-Object -First 1
           if ($bin) { Copy-Item $bin.FullName -Destination 'nebulae.exe' -Force }
 
@@ -384,8 +370,6 @@ jobs:
             }
           }
 
-          Copy-Item $sig.FullName -Destination 'artifacts/Nebulae-Setup-x64.exe.sig' -Force
-          cargo run --manifest-path src-tauri/Cargo.toml --features ci-verify-payload-signature --bin verify-payload-signature 'artifacts/Nebulae-Setup-x64.exe' 'artifacts/Nebulae-Setup-x64.exe.sig'
 
       # --- Prepare Artifacts (Linux) ----------------------------------------
       - name: Prepare Named Artifacts (Linux)

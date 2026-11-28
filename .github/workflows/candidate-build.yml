@@ -76,9 +76,9 @@ jobs:
       contents: read
     env:
       WINDOWS_SIGN_PROVIDER: ${{ vars.WINDOWS_SIGN_PROVIDER }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # No production signing or updater secret is available to a candidate build.
+      # Candidates are built with updater artifacts disabled
+      # (src-tauri/tauri.no-updater.conf.json), so they carry no updater signature.
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
@@ -271,7 +271,7 @@ jobs:
 
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
-        run: pnpm tauri build --bundles deb,rpm
+        run: pnpm tauri build --bundles deb,rpm --config src-tauri/tauri.no-updater.conf.json
 
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
@@ -287,7 +287,7 @@ jobs:
           fi
           mv src-tauri/resources/vlc "$STAGE/vlc-staging"
           mv src-tauri/resources/jre "$STAGE/jre-staging"
-          pnpm tauri build --bundles appimage
+          pnpm tauri build --bundles appimage --config src-tauri/tauri.no-updater.conf.json
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
         if: runner.os == 'Linux'
@@ -315,10 +315,6 @@ jobs:
           rm -rf squashfs-root
           LISTING="$(unsquashfs -l /tmp/appimage-payload.squashfs 2>&1 || true)"
           printf '%s\n' "$LISTING" | grep -q "resources/engine/transmission/transmission-daemon" || { echo "ERROR: transmission-daemon missing from repacked AppImage"; exit 1; }
-          cd "$(dirname "$APPIMAGE_PATH")"
-          NAME="$(basename "$APPIMAGE_PATH")"
-          tar -czf "$NAME.tar.gz" "$NAME"
-          pnpm tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$NAME.tar.gz"
 
       - name: Bundle libVLC (Windows)
         if: runner.os == 'Windows'
@@ -355,7 +351,7 @@ jobs:
 
       - name: Build Tauri Application
         if: runner.os != 'Linux'
-        run: pnpm tauri build ${{ matrix.args }}
+        run: pnpm tauri build ${{ matrix.args }} --config src-tauri/tauri.no-updater.conf.json
 
       # No signing identity is configured, so the bundle itself stays unsealed
       # (reported as a note); each nested image is still checked. The x86_64 leg
@@ -447,21 +443,8 @@ jobs:
             }
           }
 
-          # Tauri updater signature (adjacent .sig from the bundler)
-          $expectedSig = if ($exe) { "$($exe.FullName).sig" } else { $null }
-          if ($expectedSig -and (Test-Path $expectedSig)) {
-            Copy-Item $expectedSig -Destination 'Nebulae-Setup-x64.exe.sig' -Force
-          }
-
-          if ($env:TAURI_SIGNING_PRIVATE_KEY -and (Test-Path 'Nebulae-Setup-x64.exe')) {
-            Write-Host "Re-signing candidate Windows installer with Tauri minisign..."
-            pnpm tauri signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" Nebulae-Setup-x64.exe
-          }
-
-          if ((Test-Path 'Nebulae-Setup-x64.exe') -and (Test-Path 'Nebulae-Setup-x64.exe.sig')) {
-            cargo run --manifest-path src-tauri/Cargo.toml --features ci-verify-payload-signature --bin verify-payload-signature Nebulae-Setup-x64.exe Nebulae-Setup-x64.exe.sig
-          } else {
-            throw "FATAL: candidate installer or its signature missing!"
+          if (-not (Test-Path 'Nebulae-Setup-x64.exe')) {
+            throw "FATAL: candidate installer missing!"
           }
 
           # Prepare Windows portable ZIP: nebulae.exe + app.ico + WebView2Loader.dll + resources/

@@ -13,8 +13,7 @@ jobs:
       contents: read
     env:
       WINDOWS_SIGN_PROVIDER: 'none'
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # The updater key is set only on the build step that signs the installer.
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -85,6 +84,9 @@ jobs:
           grep '^version' src-tauri/Cargo.toml
 
       - name: Build Tauri Application with test-updater feature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --features test-updater
 
       - name: Prepare and Cryptographically Verify Named Artifacts

@@ -104,12 +104,12 @@ jobs:
       # set the repository variable WINDOWS_SIGN_PROVIDER plus that provider's
       # credentials; SignPath's are listed in docs/signpath-ci-integration.md.
       WINDOWS_SIGN_PROVIDER: ${{ vars.WINDOWS_SIGN_PROVIDER }}
-      # Tauri updater signing: tauri.conf.json enables createUpdaterArtifacts,
-      # so tauri build refuses to bundle unless the minisign private key is
-      # present in the environment. Both values are repository secrets.
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # Production signing secrets (TAURI_SIGNING_PRIVATE_KEY, its password and
+      # SIGNPATH_API_TOKEN) are deliberately NOT set here. Each is set in the env
+      # of only the step that needs it, so no other step or third-party action
+      # in this job can read them. tauri.conf.json enables createUpdaterArtifacts,
+      # so every step that runs "tauri build" or "tauri signer sign" carries the
+      # minisign key itself.
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
@@ -300,10 +300,16 @@ jobs:
       # injected into its squashfs payload afterwards (runtime preserved).
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles deb,rpm
 
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # Stage OUTSIDE target/: rust-cache restores target/ between runs and
           # strips the non-cargo blobs, which would nest the move and break
@@ -322,6 +328,9 @@ jobs:
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # The player is libVLC (user's VLC) - only the transmission
           # engine is injected into the AppImage squashfs.
@@ -388,6 +397,9 @@ jobs:
 
       - name: Build Tauri Application
         if: runner.os != 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build ${{ matrix.args }}
 
       # Dependency audit of every Mach-O image in the built app, a signature
@@ -418,6 +430,8 @@ jobs:
       - name: Detect signing provider configuration
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
         run: |
           $provider = "$env:WINDOWS_SIGN_PROVIDER".Trim().ToLowerInvariant()
           if ([string]::IsNullOrWhiteSpace($provider) -or $provider -in @('none', 'unsigned')) {
@@ -473,6 +487,9 @@ jobs:
       - name: Re-bundle NSIS installer around the signed executable
         if: runner.os == 'Windows' && env.WINDOWS_SIGNING_ENABLED == 'true'
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles nsis
 
       - name: Guard - signed executable must be unchanged after bundling
@@ -599,6 +616,8 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $tag = if ("${{ github.event.inputs.tag_name }}") { "${{ github.event.inputs.tag_name }}" } else { "${{ github.ref_name }}" }
 
