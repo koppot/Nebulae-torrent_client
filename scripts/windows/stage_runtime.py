@@ -25,6 +25,7 @@ Nothing outside --out (and the cache when not --offline) is written.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import io
@@ -523,10 +524,23 @@ def stage_jre(cache: Path, inputs: dict, rec: Recorder, input_name: str = DEFAUL
         fail(f"suspiciously few JRE files staged: {n}")
 
 
+@contextlib.contextmanager
+def _scratch_dir(prefix: str):
+    """Temp dir whose cleanup never fails a finished stage: on Windows a virus
+    scanner or indexer can hold an extracted file for a moment, and
+    TemporaryDirectory then raises PermissionError on exit (ignore_cleanup_errors
+    needs Python 3.10)."""
+    path = tempfile.mkdtemp(prefix=prefix)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def stage_transmission(cache: Path, inputs: dict, rec: Recorder, cab_tool: list[str]) -> None:
     src = fetch_inputs.ensure("transmission-msi", inputs["transmission-msi"], cache)
     dest = rec.root / "resources" / "engine" / "transmission"
-    with tempfile.TemporaryDirectory(prefix="nebulae-msi-") as tmp:
+    with _scratch_dir("nebulae-msi-") as tmp:
         msi_reader.extract_msi(src, Path(tmp), cab_tool)
         base = Path(tmp) / "Transmission"
         for name in TRANSMISSION_FILES:
@@ -561,7 +575,7 @@ def stage_frozen_daemon(daemon: Path, rec: Recorder) -> None:
 def stage_tailscale(cache: Path, inputs: dict, rec: Recorder, cab_tool: list[str]) -> None:
     src = fetch_inputs.ensure("tailscale-msi", inputs["tailscale-msi"], cache)
     dest = rec.root / "resources" / "engine" / "tailscale"
-    with tempfile.TemporaryDirectory(prefix="nebulae-msi-") as tmp:
+    with _scratch_dir("nebulae-msi-") as tmp:
         msi_reader.extract_msi(src, Path(tmp), cab_tool)
         base = Path(tmp) / "Tailscale"
         for name in TAILSCALE_FILES:
@@ -598,7 +612,7 @@ def stage_vcredist(cache: Path, inputs: dict, rec: Recorder, cab_tool: list[str]
     source = "VC_redist.x64.exe 14.44.35211.0 (official, SHA-256 pinned; extracted, never executed)"
     license_done = False
     runtime_done = False
-    with tempfile.TemporaryDirectory(prefix="nebulae-vcrt-") as tmp_s:
+    with _scratch_dir("nebulae-vcrt-") as tmp_s:
         tmp = Path(tmp_s)
         # The Burn bundle nests its payload cabs: the outer cabs hold the UX
         # files (the licence text) and numbered payload files, one of which is

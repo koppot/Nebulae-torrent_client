@@ -607,5 +607,23 @@ class CabToolPick(unittest.TestCase):
         self.assertTrue(tool[0].startswith(r"D:\WIN"))
 
 
+class ScratchDir(unittest.TestCase):
+    def test_cleanup_error_does_not_fail_the_stage(self):
+        from unittest import mock
+
+        def locked(path, ignore_errors=False, **kw):
+            if not ignore_errors:
+                raise PermissionError("locked")
+
+        with mock.patch.object(stage_runtime.shutil, "rmtree", side_effect=locked):
+            with stage_runtime._scratch_dir("nebulae-t-") as p:
+                Path(p, "f").write_text("x")
+
+    def test_dir_removed_normally(self):
+        with stage_runtime._scratch_dir("nebulae-t-") as p:
+            Path(p, "f").write_text("x")
+        self.assertFalse(Path(p).exists())
+
+
 if __name__ == "__main__":
     unittest.main()
