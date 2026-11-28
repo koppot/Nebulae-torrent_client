@@ -23,15 +23,15 @@ $diff = Join-Path $repoRoot "scripts\baseline_diff.py"
 $allow = Join-Path $repoRoot "scripts\baseline-allow\windows.tsv"
 
 foreach ($f in @($BaselineSetup, $CandidateSetup)) {
-    if (-not (Test-Path $f)) { throw "installer not found: $f" }
+    if (-not (Test-Path -LiteralPath $f)) { throw "installer not found: $f" }
 }
 foreach ($f in @($diff, $allow)) {
-    if (-not (Test-Path $f)) { throw "required file missing: $f" }
+    if (-not (Test-Path -LiteralPath $f)) { throw "required file missing: $f" }
 }
 
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
-if (-not $python) { throw "python not found on PATH" }
+. (Join-Path $PSScriptRoot "resolve-python.ps1")
+$python = Resolve-Python
+if (-not $python) { throw "no working Python 3 on PATH (the Microsoft Store python stub does not count; install Python 3 or the py launcher)" }
 
 $sevenZip = Get-Command 7z -ErrorAction SilentlyContinue
 if (-not $sevenZip) {
@@ -53,7 +53,7 @@ try {
     }
 
     Write-Host "==> Baseline-diff gate: baseline=$(Split-Path $BaselineSetup -Leaf) candidate=$(Split-Path $CandidateSetup -Leaf)"
-    & $python.Source $diff --baseline $baseDir --candidate $candDir --allow $allow
+    & $python $diff --baseline $baseDir --candidate $candDir --allow $allow
     # baseline_diff.py: exit 3 = differences not classified, 4 = it could not run.
     if ($LASTEXITCODE -eq 3) {
         throw "baseline-diff gate FAILED: differences not classified in scripts/baseline-allow/windows.tsv"

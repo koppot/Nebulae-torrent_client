@@ -36,15 +36,15 @@ foreach ($f in @($Installer, $BuiltExe, $BaselineSetup)) {
     if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "REFUSED: not found: $f" }
 }
 
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
-if (-not $python) { throw "python not found on PATH" }
+. (Join-Path $scriptDir "resolve-python.ps1")
+$python = Resolve-Python
+if (-not $python) { throw "no working Python 3 on PATH (the Microsoft Store python stub does not count; install Python 3 or the py launcher)" }
 
 $failures = 0
 
 # --- 1. Installer payload gate (expected values, JRE 21.0.13+9 + 315 files) ---
 Write-Host "==> [1/3] verify_installer.py on $Installer"
-& $python.Source (Join-Path $scriptDir "verify_installer.py") --installer $Installer
+& $python (Join-Path $scriptDir "verify_installer.py") --installer $Installer
 if ($LASTEXITCODE -ne 0) {
     Write-Host "FAIL: verify_installer.py exited $LASTEXITCODE" -ForegroundColor Red
     $failures += 1
