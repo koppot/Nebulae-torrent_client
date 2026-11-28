@@ -6,9 +6,12 @@ already-extracted tree — and compares it against scripts/windows/expected-valu
 and, when provided, the Task 1 manifest CSV. Prints a PASS/FAIL table and
 exits non-zero on any FAIL.
 
-    verify_installer.py --installer PATH [--expected JSON] [--manifest CSV]
-    verify_installer.py --dir PATH      [--expected JSON] [--manifest CSV]
+    verify_installer.py --installer PATH --expected-sha <40-hex> [--expected JSON] [--manifest CSV]
+    verify_installer.py --dir PATH      --expected-sha <40-hex> [--expected JSON] [--manifest CSV]
                         [--report OUT.json] [--keep]
+
+--expected-sha is required: every Nebulae binary in the payload (nebulae.exe, and
+any other .exe/.dll that carries a build ID) must embed exactly "<SHA>-clean".
 
 Standard library only; 7z (7-Zip) is required for --installer. Never installs,
 never runs a binary, never writes outside the extraction directory (a /tmp
@@ -19,6 +22,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -38,6 +42,45 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def _provenance():
+    """The release provenance gate, loaded by path (its file name has a hyphen)."""
+    spec = importlib.util.spec_from_file_location(
+        "verify_release_provenance", REPO / "scripts" / "verify-release-provenance.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_id_rows(root: Path, expected_sha: str) -> list[tuple[str, bool, str]]:
+    """One row per Nebulae binary under root, plus a row for any other executable
+    that carries a build ID, plus a row that at least one Nebulae binary exists."""
+    prov = _provenance()
+    rows: list[tuple[str, bool, str]] = []
+    found = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for fn in sorted(files):
+            f = Path(dirpath) / fn
+            if f.is_symlink():
+                continue
+            rel = f.relative_to(root).as_posix()
+            named = bool(prov.BIN_RE.match(fn))
+            if not named and f.suffix.lower() not in (".exe", ".dll", ".node"):
+                continue
+            data = f.read_bytes()
+            if named:
+                found += 1
+                errs: list[str] = []
+                prov.check_bytes(rel, data, expected_sha, errs)
+                rows.append((f"build id {rel}", not errs,
+                             f"{expected_sha}-clean" if not errs else "; ".join(errs)))
+            elif prov.ID_RE.search(data):
+                ids = sorted({m.decode() for m in prov.ID_RE.findall(data)})
+                rows.append((f"unexpected build id in {rel}", False,
+                             f"not named nebulae* but embeds {ids[0]}; every Nebulae binary must be judged"))
+    rows.insert(0, ("nebulae binaries found", found >= 1, f"{found} named nebulae/nebulae.exe"))
+    return rows
 
 
 def find_7z() -> str:
@@ -70,6 +113,10 @@ def main() -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--installer", type=Path)
     g.add_argument("--dir", type=Path, help="already-extracted installer tree")
+    ap.add_argument("--expected-sha", required=True,
+                    type=lambda v: v if re.fullmatch(r"[0-9a-f]{40}", v) else ap.error(
+                        "--expected-sha must be a full 40-character lowercase commit SHA"),
+                    help="commit the payload must have been built from; each Nebulae binary must embed <SHA>-clean")
     ap.add_argument("--expected", type=Path, default=DEFAULT_EXPECTED)
     ap.add_argument("--manifest", type=Path, help="Task 1 manifest CSV (optional)")
     ap.add_argument("--report", type=Path)
@@ -259,6 +306,10 @@ def main() -> int:
                 rep.add("no MSVC CRT import in nebulae.exe", False, f"pe_audit error: {e}")
         else:
             rep.add("no MSVC CRT import in nebulae.exe", False, "nebulae.exe not found")
+
+        # --- Build ID of EVERY Nebulae binary (provenance: <expected SHA>-clean) ---
+        for check, ok, detail in build_id_rows(root, args.expected_sha):
+            rep.add(check, ok, detail)
 
         # --- Optional: Task 1 manifest CSV cross-check ---
         if args.manifest:

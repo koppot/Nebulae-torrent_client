@@ -20,7 +20,7 @@ class VerifyInstallerTempCleanup(unittest.TestCase):
         fake = os.path.join(tmp, "fake-setup.exe")
         Path(fake).write_bytes(b"x")
         env = dict(os.environ, PATH=os.pathsep.join(path_dirs), TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-        r = subprocess.run([sys.executable, str(VERIFY), "--installer", fake],
+        r = subprocess.run([sys.executable, str(VERIFY), "--installer", fake, "--expected-sha", "a" * 40],
                            capture_output=True, text=True, env=env)
         left = [n for n in os.listdir(tmp) if n.startswith("nebulae-verify-")]
         return r, left

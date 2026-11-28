@@ -6,8 +6,9 @@
 #      installing and checks it against expected-values.json, including the
 #      JRE identity (must be the default Temurin 21.0.13+9), the 315-file
 #      per-file hash manifest, the daemon patch markers and the GNU/MSVC
-#      import audit. (The 21.0.12+8 fallback needs --allow-jre-fallback and
-#      is NOT accepted by this gate.)
+#      import audit, and the build ID of EVERY Nebulae binary in the payload
+#      (each must embed "<HEAD>-clean"). (The 21.0.12+8 fallback needs
+#      --allow-jre-fallback and is NOT accepted by this gate.)
 #   2. verify-clean-build.ps1 - the built nebulae.exe must carry the
 #      "<HEAD>-clean" build_id of the checked-out commit and the worktree
 #      must be clean.
@@ -44,7 +45,8 @@ $failures = 0
 
 # --- 1. Installer payload gate (expected values, JRE 21.0.13+9 + 315 files) ---
 Write-Host "==> [1/3] verify_installer.py on $Installer"
-& $python (Join-Path $scriptDir "verify_installer.py") --installer $Installer
+$headSha = (& git rev-parse HEAD).Trim()
+& $python (Join-Path $scriptDir "verify_installer.py") --installer $Installer --expected-sha $headSha
 if ($LASTEXITCODE -ne 0) {
     Write-Host "FAIL: verify_installer.py exited $LASTEXITCODE" -ForegroundColor Red
     $failures += 1

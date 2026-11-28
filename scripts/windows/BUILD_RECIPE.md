@@ -88,9 +88,10 @@ the checkout).
 ## 7. Verify by extraction (installs nothing)
 ```powershell
 $Installer = (Get-ChildItem "$Src\src-tauri\target\release\bundle\nsis\*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-python scripts\windows\verify_installer.py --installer $Installer --manifest "$Src\task1-manifest-baseline-vs-rev2-rev3.csv" --report "$Root\verify-report.json"
+$Head = (git rev-parse HEAD).Trim()
+python scripts\windows\verify_installer.py --installer $Installer --expected-sha $Head --manifest "$Src\task1-manifest-baseline-vs-rev2-rev3.csv" --report "$Root\verify-report.json"
 ```
-Required exit code 0. Never edit expected-values.json to make a row pass.
+Required exit code 0. Never edit expected-values.json to make a row pass. The `build id` rows fail unless every Nebulae binary in the payload embeds exactly `<HEAD>-clean`.
 
 ## Allowed downloads, and what is not allowed
 
