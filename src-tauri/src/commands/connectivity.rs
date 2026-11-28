@@ -136,20 +136,7 @@ pub async fn run_connectivity_doctor_test(
     db: State<'_, Arc<Database>>,
     engine: State<'_, crate::engine::LocalEngine>,
 ) -> Result<ConnectivityReport, String> {
-    let listening_port = db
-        .get_setting("user_settings_json")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<crate::commands::settings::UserSettings>(&s).ok())
-        .map(|s| s.listening_port)
-        .unwrap_or(41413);
-    // The stored settings may predate the 41413 port migration; probe and
-    // report the port the engine actually uses, never the stale stock one.
-    let listening_port = if listening_port == 51413 {
-        41413
-    } else {
-        listening_port
-    };
+    let listening_port = crate::commands::settings::configured_listening_port(&db);
 
     // Run probes concurrently
     let (upnp, nat_pmp, ipv4, ipv6, dns_ms, tracker_ok) = tokio::join!(

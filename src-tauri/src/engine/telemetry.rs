@@ -201,19 +201,8 @@ pub fn spawn_port_watch_loop(engine: SharedEngine, db: Arc<Database>) {
     });
 }
 
-/// The port the engine listens on, read from the stored user settings. The
-/// stale stock 51413 is mapped to 41413 exactly like the connectivity doctor.
+/// The port the engine listens on, read from the stored user settings (the
+/// same source as the connectivity doctor and startup).
 fn listening_port_from_settings(db: &Database) -> u16 {
-    let stored = db
-        .get_setting("user_settings_json")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<crate::commands::settings::UserSettings>(&s).ok())
-        .map(|s| s.listening_port)
-        .unwrap_or(41413);
-    if stored == 51413 {
-        41413
-    } else {
-        stored
-    }
+    crate::commands::settings::configured_listening_port(db)
 }

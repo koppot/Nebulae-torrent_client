@@ -370,6 +370,52 @@ impl Default for UserSettings {
     }
 }
 
+/// Set once the stock-port migration has run (or the user has saved settings).
+pub const LISTENING_PORT_STOCK_MIGRATED_KEY: &str = "listening_port_stock_migrated_v029";
+/// Set when the user changed the incoming port in Settings. A user-chosen port
+/// is never replaced by the automatic candidate search.
+pub const LISTENING_PORT_USER_CHOSEN_KEY: &str = "listening_port_user_chosen";
+
+/// Move a stored stock Transmission port (51413) to the Nebulae default
+/// (41413) exactly once. After the flag is set, 51413 is an ordinary
+/// user-chosen port. Returns true when the value was changed.
+pub fn migrate_stock_listening_port_once(db: &Database, settings: &mut UserSettings) -> bool {
+    if db
+        .get_setting(LISTENING_PORT_STOCK_MIGRATED_KEY)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return false;
+    }
+    let _ = db.set_setting(LISTENING_PORT_STOCK_MIGRATED_KEY, "true");
+    if settings.listening_port == 51413 {
+        settings.listening_port = 41413;
+        true
+    } else {
+        false
+    }
+}
+
+/// The incoming port stored in the user settings: the single source every
+/// reader (startup, connectivity doctor, port watch) uses. No mapping happens
+/// here; the stock-port migration is applied at load time, once.
+pub fn configured_listening_port(db: &Database) -> u16 {
+    db.get_setting("user_settings_json")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<UserSettings>(&s).ok())
+        .map(|s| s.listening_port)
+        .unwrap_or_else(|| UserSettings::default().listening_port)
+}
+
+pub fn listening_port_is_user_chosen(db: &Database) -> bool {
+    db.get_setting(LISTENING_PORT_USER_CHOSEN_KEY)
+        .ok()
+        .flatten()
+        .is_some()
+}
+
 pub fn load_user_settings_from_db(db: &Database) -> UserSettings {
     let mut settings = UserSettings::default();
 
@@ -383,8 +429,9 @@ pub fn load_user_settings_from_db(db: &Database) -> UserSettings {
             // Migrate the stock Transmission default port to the Nebulae-
             // specific default so existing installs move off a port a
             // standalone Transmission client on the same machine may claim.
-            if parsed.listening_port == 51413 {
-                parsed.listening_port = 41413;
+            // Once only: running it on every load discarded a user who chose
+            // 51413 on purpose (ASI-40).
+            if migrate_stock_listening_port_once(db, &mut parsed) {
                 migrated = true;
             }
 
@@ -817,6 +864,58 @@ pub fn validate_seeding_limit_action_transition(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn port_db(port: u16) -> Database {
+        let db = Database::new(std::path::Path::new(":memory:")).expect("test db");
+        let s = UserSettings {
+            listening_port: port,
+            ..Default::default()
+        };
+        db.set_setting("user_settings_json", &serde_json::to_string(&s).unwrap())
+            .unwrap();
+        db
+    }
+
+    #[test]
+    fn stock_port_is_migrated_once_and_then_belongs_to_the_user() {
+        let db = port_db(51413);
+        // First load after the upgrade: the stored stock default moves to 41413.
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 41413);
+        assert_eq!(
+            configured_listening_port(&db),
+            41413,
+            "migration is persisted"
+        );
+
+        // The user now picks 51413 on purpose; every later load keeps it.
+        let chosen = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        db.set_setting(
+            "user_settings_json",
+            &serde_json::to_string(&chosen).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
+        assert_eq!(configured_listening_port(&db), 51413);
+    }
+
+    #[test]
+    fn chosen_port_is_read_back_unchanged_by_every_reader() {
+        for port in [1024u16, 41414, 52123, 65535] {
+            let db = port_db(port);
+            assert_eq!(load_user_settings_from_db(&db).listening_port, port);
+            assert_eq!(configured_listening_port(&db), port);
+        }
+    }
+
+    #[test]
+    fn configured_port_defaults_to_41413_without_stored_settings() {
+        let db = Database::new(std::path::Path::new(":memory:")).expect("test db");
+        assert_eq!(configured_listening_port(&db), 41413);
+    }
 
     #[test]
     fn test_user_settings_default_and_roundtrip() {
