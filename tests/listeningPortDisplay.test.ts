@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const saved: any[] = [];
 let failSave = false;
+let storedSettings: any;
 globalThis.window = {
   __TAURI_INTERNALS__: {
     invoke: async (cmd: string, args: any) => {
@@ -12,6 +13,7 @@ globalThis.window = {
         saved.push(args.settings);
         return undefined;
       }
+      if (cmd === 'load_user_settings') return storedSettings;
       return undefined;
     },
   },
@@ -47,6 +49,41 @@ test('a failed save restores the old port and keeps the report', async () => {
   failSave = false;
   assert.equal(useSettingsStore.getState().settings.listening_port, 52222);
   assert.equal(useConnectivityStore.getState().report, report);
+});
+
+test('an unrelated save does not undo a port the backend changed (stale cached port)', async () => {
+  await useSettingsStore.getState().saveSettings({ listening_port: 41413 });
+  // The startup port test saved 41415 in the database; the UI still holds 41413.
+  storedSettings = { listening_port: 41415 };
+  useConnectivityStore.setState({ report });
+  await useSettingsStore.getState().saveSettings({ enable_upnp: true });
+  assert.equal(saved.at(-1).listening_port, 41415, 'the stored port is sent, not the stale one');
+  assert.equal(useSettingsStore.getState().settings.listening_port, 41415);
+  assert.equal(useConnectivityStore.getState().report, null, 'report about the old port dropped');
+});
+
+test('a save that sets the port uses the user value, not the stored one', async () => {
+  storedSettings = { listening_port: 41415 };
+  await useSettingsStore.getState().saveSettings({ listening_port: 52000 });
+  assert.equal(saved.at(-1).listening_port, 52000);
+});
+
+test('refreshListeningPort picks up a changed port, ignores an unchanged or unreadable answer', async () => {
+  storedSettings = { listening_port: 52000 };
+  useConnectivityStore.setState({ report });
+  await useSettingsStore.getState().refreshListeningPort();
+  assert.equal(useConnectivityStore.getState().report, report, 'same port: nothing dropped');
+  storedSettings = { listening_port: 44444 };
+  await useSettingsStore.getState().refreshListeningPort();
+  assert.equal(useSettingsStore.getState().settings.listening_port, 44444);
+  storedSettings = undefined;
+  await useSettingsStore.getState().refreshListeningPort();
+  assert.equal(useSettingsStore.getState().settings.listening_port, 44444);
+});
+
+test('the status bar re-reads the stored port after each connectivity check', () => {
+  const bar = readFileSync(new URL('../src/components/layout/StatusBar.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /if \(lastDoctorRun\) void refreshListeningPort\(\);/);
 });
 
 test('the status bar and the port window show the configured port, not a cached or default one', () => {
