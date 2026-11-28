@@ -69,8 +69,7 @@ fn main() {
 
             if std::fs::write(&manifest_path, manifest_xml).is_ok()
                 && std::fs::write(&rc_path, rc_content).is_ok()
-            {
-                if std::process::Command::new("windres")
+                && std::process::Command::new("windres")
                     .args([
                         "-i",
                         &rc_path.to_string_lossy(),
@@ -80,9 +79,8 @@ fn main() {
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false)
-                {
-                    println!("cargo:rustc-link-arg={}", res_path.display());
-                }
+            {
+                println!("cargo:rustc-link-arg={}", res_path.display());
             }
         } else if target_env == "msvc" {
             println!("cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
