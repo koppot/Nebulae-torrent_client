@@ -592,5 +592,20 @@ class D3D11LockIdentityTests(unittest.TestCase):
         self.assertNotEqual(lock["sha256"].lower(), lock["stock_sha256"].lower())
 
 
+class CabToolPick(unittest.TestCase):
+    def test_windows_fallback_is_system32_expand(self):
+        import os
+        from unittest import mock
+        with mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(msi_reader.shutil, "which", return_value=None), \
+                mock.patch.object(msi_reader.Path, "is_file", return_value=False), \
+                mock.patch.dict(os.environ, {"SystemRoot": r"D:\WIN"}):
+            tool = msi_reader.find_cab_tool()
+        self.assertEqual(len(tool), 1)
+        self.assertTrue(tool[0].lower().endswith("expand.exe"))
+        self.assertIn("System32", tool[0])
+        self.assertTrue(tool[0].startswith(r"D:\WIN"))
+
+
 if __name__ == "__main__":
     unittest.main()

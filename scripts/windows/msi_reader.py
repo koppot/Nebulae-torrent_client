@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import io
+import os
 import shutil
 import struct
 import subprocess
@@ -360,7 +361,9 @@ def find_cab_tool(explicit: str | None = None) -> list[str]:
         for cand in (Path(r"C:\Program Files\7-Zip\7z.exe"), Path(r"C:\Program Files (x86)\7-Zip\7z.exe")):
             if cand.is_file():
                 return [str(cand)]
-        return ["expand.exe"]
+        # Full System32 path: Git for Windows puts a Unix "expand" (tabs to spaces)
+        # on PATH, and "expand.exe" by name can resolve to it instead of the cabinet tool.
+        return [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "expand.exe")]
     raise MsiError("no cabinet extractor found (install 7-Zip or pass --cab-tool)")
 
 
