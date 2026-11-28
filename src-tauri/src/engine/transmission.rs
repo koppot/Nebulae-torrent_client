@@ -1480,6 +1480,14 @@ fn peer_port_to_apply(live: Option<u64>, desired: u16) -> Option<u16> {
     }
 }
 
+/// A port test run is stale when the stored port is no longer the one it was
+/// started for (the user applied another port meanwhile). The live session was
+/// last set to the port being tested; this is the port it must be put back on,
+/// or None when it is already there.
+fn live_port_after_stale_run(tested: u16, current: u16) -> Option<u16> {
+    (tested != current).then_some(current)
+}
+
 /// Owner directive: try different peer ports until one is found externally
 /// reachable. Each candidate is applied live (`session-set` "peer-port", the
 /// daemon rebinds) and tested with Transmission's own external port test.
@@ -1534,7 +1542,11 @@ fn negotiate_reachable_port(
                 info!("[port] negotiated: peer port {port} is externally reachable");
                 let current = crate::commands::settings::configured_listening_port(db);
                 if user_chosen && port != configured || current != configured {
-                    // never overwrite a port the user chose or just applied
+                    // never overwrite a port the user chose or just applied, and
+                    // do not leave the live session on the candidate just tested
+                    if let Some(back) = live_port_after_stale_run(port, current) {
+                        let _ = rpc.session_set(json!({ "peer-port": back }));
+                    }
                     return;
                 }
                 persist_negotiated_port(db, engine_dir, port);
@@ -1571,6 +1583,12 @@ fn negotiate_reachable_port(
         } else {
             info!("[port] live session restored to configured port {restore_to}");
         }
+    }
+    if restore_to != configured {
+        // The user applied another port during the last test: a verdict about
+        // the old port would show a wrong "port forward needed" dialog.
+        info!("[port] port changed to {restore_to} during the test; dropping the stale verdict for {configured}");
+        return;
     }
 
     let status = if every_test_was_definitively_closed {
@@ -5169,6 +5187,14 @@ mod tests {
             vec![41413, 41414, 41415, 41416, 41418, 41424]
         );
         assert_eq!(negotiation_candidates(65535, false), vec![65535]);
+    }
+
+    #[test]
+    fn a_stale_port_test_puts_the_live_session_back_on_the_current_port() {
+        // Tested candidate 41414 while the user applied 52000 meanwhile.
+        assert_eq!(live_port_after_stale_run(41414, 52000), Some(52000));
+        // Nothing to correct when the tested port is the current one.
+        assert_eq!(live_port_after_stale_run(52000, 52000), None);
     }
 
     #[test]
