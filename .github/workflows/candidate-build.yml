@@ -350,9 +350,11 @@ jobs:
           }
           Write-Host "Worktree is 100% clean."
 
-      # GeoIP databases for the Intel build; the lock file pins their hashes.
-      - name: Fetch and verify locked GeoIP databases (macOS Intel)
-        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+      # GeoIP databases for EVERY macOS leg (arm64 and Intel); the lock file
+      # pins their hashes. The verify gate requires geo in every package
+      # (rules page 2026-11-27), so the arm64 leg needs them too.
+      - name: Fetch and verify locked GeoIP databases (macOS)
+        if: runner.os == 'macOS'
         env:
           GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
         run: |

@@ -318,6 +318,20 @@ jobs:
       # immune (no linuxdeploy), so they build WITH the player as regular
       # resources; the AppImage is built without them and the player is
       # injected into its squashfs payload afterwards (runtime preserved).
+      # GeoIP databases for the Linux packages; the lock file pins their hashes.
+      # The deb/rpm/AppImage stage src-tauri/resources/geo as regular resources,
+      # so they must be fetched before the Linux build steps.
+      - name: Fetch and verify locked GeoIP databases (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository. Add it (read-only access to koppot/nebulae-build-assets) or set NEBULAE_GEO_ASSETS_DIR." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
         env:
@@ -407,9 +421,11 @@ jobs:
             Copy-Item -Destination src-tauri/resources/vlc -Recurse -Force
           Get-ChildItem src-tauri/resources/vlc | Select-Object -First 10
 
-      # GeoIP databases for the Intel build; the lock file pins their hashes.
-      - name: Fetch and verify locked GeoIP databases (macOS Intel)
-        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+      # GeoIP databases for EVERY macOS leg (arm64 and Intel); the lock file
+      # pins their hashes. The verify gate requires geo in every package
+      # (rules page 2026-11-27), so the arm64 leg needs them too.
+      - name: Fetch and verify locked GeoIP databases (macOS)
+        if: runner.os == 'macOS'
         env:
           GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
         run: |

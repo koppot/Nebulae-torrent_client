@@ -83,21 +83,25 @@ class IntelDaemon(unittest.TestCase):
 
 
 class IntelGeoIp(unittest.TestCase):
-    def test_intel_geo_step_in_release_and_candidate(self):
+    def test_geo_step_for_every_macos_leg_in_release_and_candidate(self):
         for name in ("release.yml", "candidate-build.yml"):
             with self.subTest(name):
-                s = step(name, "Fetch and verify locked GeoIP databases (macOS Intel)")
+                s = step(name, "Fetch and verify locked GeoIP databases (macOS)")
                 self.assertIsNotNone(s)
-                self.assertEqual(s["if"], f"runner.os == 'macOS' && {INTEL}")
+                self.assertEqual(s["if"], "runner.os == 'macOS'")
                 self.assertIn("fetch-geo-assets.sh", s["run"])
                 self.assertEqual(list(s["env"]), ["GEO_ASSETS_TOKEN"])
                 names = [x.get("name") for x in job_of(name)["steps"]]
                 self.assertLess(names.index(s["name"]), names.index("Build Tauri Application"))
 
-    def test_no_geo_step_for_arm64(self):
+    def test_geo_step_covers_both_macos_legs(self):
+        # The verify gate requires geo in every package (rules page 2026-11-27),
+        # so the arm64 leg must fetch too: at 9514b2e the built arm64 app failed
+        # the gate with missing GeoLite2-*.mmdb.
         for name in ("release.yml", "candidate-build.yml"):
             geo = [s for s in job_of(name)["steps"] if "fetch-geo-assets.sh" in str(s.get("run", "")) and "macOS" in str(s.get("name"))]
-            self.assertEqual([s["name"] for s in geo], ["Fetch and verify locked GeoIP databases (macOS Intel)"])
+            self.assertEqual([s["name"] for s in geo], ["Fetch and verify locked GeoIP databases (macOS)"])
+            self.assertEqual([s["if"] for s in geo], ["runner.os == 'macOS'"])
 
 
 class IntelSmoke(unittest.TestCase):
