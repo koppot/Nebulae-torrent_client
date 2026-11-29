@@ -180,13 +180,13 @@ class WorkflowsAreGated(unittest.TestCase):
         self.assertIn("--require-head", runs[gate])
         self.assertTrue(any("actions/checkout" in (s.get("uses") or "") for s in steps[:gate]))
 
-    def test_aggregate_job_gates_before_sha256sums_and_latest_json(self):
+    def test_aggregate_job_gates_before_sha256sums_and_the_manifest(self):
         doc = load(WORKFLOWS / "release.yml")
         steps = doc["jobs"]["aggregate-release"]["steps"]
         runs = [s.get("run") or "" for s in steps]
         gate = next(i for i, r in enumerate(runs) if GATE_RE.search(r))
         sums = next(i for i, r in enumerate(runs) if "SHA256SUMS.txt --clobber" in r)
-        latest = next(i for i, r in enumerate(runs) if "latest.json --clobber" in r)
+        latest = next(i for i, r in enumerate(runs) if "latest-no-windows.json --clobber" in r)
         self.assertLess(gate, sums)
         self.assertLess(sums, latest)
 

@@ -52,7 +52,7 @@ jobs:
           cat > release-body.md <<'BODY'
           ## Nebulae — Torrent Client by Asian DVD Club (@TAG@)
 
-          Native cross-platform torrent client for reliable, high-scale seeding on Windows, macOS, and Linux.
+          Native torrent client for reliable, high-scale seeding on macOS and Linux.
 
           ### Shipped Packages & Executables
           - **Linux x86_64 (Ubuntu 22.04+ / Debian 12+ era, glibc >= 2.35)**:
@@ -60,8 +60,6 @@ jobs:
             - RPM Package: `Nebulae-Linux-x86_64.rpm` (`.rpm`)
             - Portable AppImage: `Nebulae-Linux-x86_64.AppImage` (`.AppImage`)
             - Standalone Binary: `nebulae-linux-x86_64`
-          - **Windows x64 Installer**: `Nebulae-Setup-x64.exe`
-          - **Windows x64 Executable**: `nebulae.exe`
           - **macOS Apple Silicon (M1/M2/M3/M4/M5)**:
             - `Nebulae-macOS-arm64.dmg` (disk image, Nebulae icon embedded in the volume)
             - `Nebulae-macOS-arm64.dmg-app.zip` (direct application bundle)
@@ -77,9 +75,6 @@ jobs:
           - Zero third-party player dependencies required on a clean OS; Nebulae uses only its bundled engine.
           - Commercial encrypted discs (AACS/BD+) require prior decryption; raw image dumps and unprotected disc structures are fully supported.
 
-          ### Windows code signing status
-          Windows artifacts (`Nebulae-Setup-x64.exe`, `nebulae.exe`) in this release are **unsigned builds**: the SignPath Foundation application was declined (insufficient project history) and no other signing provider is configured. SmartScreen will warn on first run — see the [installation guide](docs/installation.md). Per-release status: `WINDOWS-SIGNING-STATUS.txt`; verify downloads against `SHA256SUMS.txt`.
-
           ### Verification
           All packages are cataloged in `SHA256SUMS.txt` with individual `.sha256` checksums.
 
@@ -90,8 +85,12 @@ jobs:
           if [[ "$TAG" == *"beta"* || "$TAG" == *"alpha"* || "$TAG" == *"rc"* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "$TAG" --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG || \
-          gh release edit "$TAG" --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG
+          # The release is a DRAFT and stays one: this workflow builds no Windows
+          # asset and uploads no final latest.json. The owner publishes it by hand
+          # after the provenance-gated manual process has added the Windows assets
+          # and the final latest.json (scripts/generate-updater-manifest.py).
+          gh release create "$TAG" --draft --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG || \
+          gh release edit "$TAG" --draft --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG
 
   build-release:
     needs: create-release
@@ -962,7 +961,10 @@ jobs:
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber
 
-      - name: Generate latest.json updater manifest and attach to release
+      # Windows is not built here, so this manifest has no windows-x86_64 entry and
+      # is attached as latest-no-windows.json, never as latest.json. The final
+      # latest.json comes from the manual provenance-gated process.
+      - name: Generate latest-no-windows.json updater manifest and attach to the draft release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
@@ -1021,19 +1023,19 @@ jobs:
                   "url": f"{base_url}/Nebulae-Setup-x64.exe"
               }
 
-          # Guard: Ensure manifest is complete and does not publish partial platforms
-          required_platforms = ["darwin-aarch64", "windows-x86_64"]
+          # Guard: every platform this workflow builds must be present.
+          required_platforms = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64"]
           missing = [p for p in required_platforms if p not in manifest["platforms"]]
           if missing:
-              raise SystemExit(f"FATAL: Incomplete updater manifest! Missing required platforms: {missing}. Refusing to publish incomplete latest.json.")
+              raise SystemExit(f"FATAL: Incomplete updater manifest! Missing required platforms: {missing}. Refusing to attach it.")
 
-          with open("latest.json", "w", encoding="utf-8") as f:
+          with open("latest-no-windows.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
 
-          print("Generated latest.json:")
+          print("Generated latest-no-windows.json:")
           print(json.dumps(manifest, indent=2))
           '
-          gh release upload "$TAG" latest.json --clobber
+          gh release upload "$TAG" latest-no-windows.json --clobber
 
       - name: Broadcast release announcement on Discord
         env:
@@ -1044,7 +1046,7 @@ jobs:
           ANNOUNCEMENT_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
         run: |
           python3 -c '
-          import os, json, urllib.request
+          import os, json, glob, urllib.request
 
           tag = os.environ.get("TAG", "").strip()
           if not tag:
@@ -1056,33 +1058,30 @@ jobs:
           repo_url = "https://github.com/koppot/Nebulae-torrent_client"
           logo = "https://asiandvdclub.org/images/logo.png"
 
+          # Name only platforms whose assets are in this run's downloaded artifacts.
+          present = {os.path.basename(p) for p in glob.glob("artifacts/**/*", recursive=True) if os.path.isfile(p)}
+          platforms = [
+              ("🐧 Linux (x86_64 - Ubuntu 22.04+ / Debian 12+)", "Linux", [("DEB Package", "Nebulae-Linux-x86_64.deb"), ("RPM Package", "Nebulae-Linux-x86_64.rpm"), ("AppImage", "Nebulae-Linux-x86_64.AppImage")]),
+              ("🍏 macOS (Apple Silicon)", "macOS Apple Silicon", [("DMG Image", "Nebulae-macOS-arm64.dmg"), ("App.zip", "Nebulae-macOS-arm64.dmg-app.zip")]),
+              ("🖥️ macOS (Intel x86_64)", "macOS Intel", [("DMG Image", "Nebulae-macOS-x64.dmg"), ("App.zip", "Nebulae-macOS-x64.dmg-app.zip")]),
+              ("🪟 Windows (x64)", "Windows", [("Setup Installer", "Nebulae-Setup-x64.exe"), ("Executable", "nebulae.exe")]),
+          ]
+          fields, names = [], []
+          for title, short, files in platforms:
+              value = " • ".join(f"[{label}]({repo_url}/releases/download/{tag}/{name})" for label, name in files if name in present)
+              if value:
+                  fields.append({"name": title, "value": value, "inline": False})
+                  names.append(short)
+          if not names:
+              raise SystemExit("No platform assets are present in artifacts/; not announcing")
+
           embed = {
               "title": f"🚀 Nebulae {tag} Released!",
               "url": f"{repo_url}/releases/tag/{tag}",
-              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on Windows, macOS, and Linux.",
+              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on {', '.join(names)}.",
               "color": 15010068,
               "thumbnail": {"url": logo},
-              "fields": [
-                  {
-                      "name": "🐧 Linux (x86_64 - Ubuntu 22.04+ / Debian 12+)",
-                      "value": f"[DEB Package]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.deb) • [RPM Package]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.rpm) • [AppImage]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.AppImage)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🍏 macOS (Apple Silicon)",
-                      "value": f"[DMG Image]({repo_url}/releases/download/{tag}/Nebulae-macOS-arm64.dmg) • [App.zip]({repo_url}/releases/download/{tag}/Nebulae-macOS-arm64.dmg-app.zip)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🖥️ macOS (Intel x86_64)",
-                      "value": f"[DMG Image]({repo_url}/releases/download/{tag}/Nebulae-macOS-x64.dmg) • [App.zip]({repo_url}/releases/download/{tag}/Nebulae-macOS-x64.dmg-app.zip)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🪟 Windows (x64)",
-                      "value": f"[Setup Installer]({repo_url}/releases/download/{tag}/Nebulae-Setup-x64.exe) • [Executable]({repo_url}/releases/download/{tag}/nebulae.exe)",
-                      "inline": False
-                  },
+              "fields": fields + [
                   {
                       "name": "📦 Checksums & Verification",
                       "value": f"Verified via [SHA256SUMS.txt]({repo_url}/releases/download/{tag}/SHA256SUMS.txt)",
