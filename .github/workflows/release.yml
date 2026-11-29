@@ -125,7 +125,7 @@ jobs:
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             artifact_name: 'Nebulae-macOS-arm64.dmg'
-          - platform: 'macos-latest'
+          - platform: 'macos-15-intel'
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             artifact_name: 'Nebulae-macOS-x64.dmg'
@@ -241,7 +241,16 @@ jobs:
             libudfread fontconfig freetype
 
       - name: Bundle transmission-daemon engine (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ./scripts/bundle-macos-transmission.sh
+
+      # Intel: the daemon is built on the native x86_64 runner and must be
+      # x86_64 (the script refuses any other host and checks the binary).
+      - name: Bundle transmission-daemon engine (macOS Intel, x86_64-apple-darwin)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          NEBULAE_TARGET_ARCH: x86_64
         run: |
           ./scripts/bundle-macos-transmission.sh
 
@@ -252,7 +261,9 @@ jobs:
       # BD-J jars + the four patches in patches/vlc-3.0.23, including
       # bluray-playlist-id.patch, built, relocated and verified by
       # scripts/bundle-macos-vlc.sh. A patch that does not apply fails the job.
-      # x86_64: the unmodified official Intel VLC (see the script header).
+      # x86_64: the same patched runtime, built on the native Intel runner
+      # (macos-15-intel); the script refuses any other host and never falls back
+      # to the unmodified official VLC. Not run on Intel hardware: UNVERIFIED.
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -396,6 +407,18 @@ jobs:
             Copy-Item -Destination src-tauri/resources/vlc -Recurse -Force
           Get-ChildItem src-tauri/resources/vlc | Select-Object -First 10
 
+      # GeoIP databases for the Intel build; the lock file pins their hashes.
+      - name: Fetch and verify locked GeoIP databases (macOS Intel)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       # The "resources/**/*" glob in tauri.conf.json copies hidden files too, so a
       # .DS_Store left by Finder in src-tauri/resources would end up inside the
       # signed app. Remove them before the build; the verification step after it
@@ -416,11 +439,9 @@ jobs:
       # Transmission files with what the staging scripts recorded. No signing
       # identity is configured here, so tauri build leaves the bundle itself
       # unsealed; the script reports that as a note, it is not a failure. The
-      # x86_64 leg runs on an arm64 runner and bundles helpers built for the
-      # runner (see scripts/bundle-macos-vlc.sh). This step is BLOCKING for both
+      # x86_64 leg runs on the native Intel runner (macos-15-intel). This step is BLOCKING for both
       # legs. For the x86_64 leg it passes --expect-arch x86_64, and every
-      # Mach-O file in the app must then be x86_64 only. That fails today, which
-      # deliberately blocks an Intel release until an Intel build path exists.
+      # Mach-O file in the app must then be x86_64 only.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
         run: |
@@ -431,6 +452,15 @@ jobs:
             ARCH_ARGS=(--expect-arch x86_64)
           fi
           ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
+
+      # The only runtime evidence the Intel build gets (the owner does not test on
+      # Intel hardware): it never launches the app. Blocking.
+      - name: Headless smoke check (macOS Intel, no app launch)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/macos/smoke-headless.sh "$APP_DIR" --arch x86_64
 
       # --- Windows code signing (provider-neutral gate) --------------------------
       # WINDOWS_SIGN_PROVIDER selects the provider. Unset/'none'/'unsigned' skips

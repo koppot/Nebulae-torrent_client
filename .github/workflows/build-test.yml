@@ -33,7 +33,7 @@ jobs:
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             artifact_name: 'Nebulae-macOS-arm64.dmg'
-          - platform: 'macos-latest'
+          - platform: 'macos-15-intel'
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             artifact_name: 'Nebulae-macOS-x64.dmg'
@@ -134,7 +134,16 @@ jobs:
             libudfread fontconfig freetype
 
       - name: Bundle transmission-daemon engine (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ./scripts/bundle-macos-transmission.sh
+
+      # Intel: built on the native x86_64 runner; the script refuses any other
+      # host and checks the binary is x86_64.
+      - name: Bundle transmission-daemon engine (macOS Intel, x86_64-apple-darwin)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          NEBULAE_TARGET_ARCH: x86_64
         run: |
           ./scripts/bundle-macos-transmission.sh
 
@@ -258,6 +267,15 @@ jobs:
           test -d "$APP_DIR/Contents/Resources/resources/vlc" || { echo "ERROR: vlc missing in app bundle"; exit 1; }
           test -f "$APP_DIR/Contents/Resources/resources/jre/bin/java" || { echo "ERROR: jre/bin/java missing in app bundle"; exit 1; }
           echo "SUCCESS: macOS app bundle contains transmission-daemon, vlc, and jre."
+
+      # The only runtime evidence the Intel build gets (the owner does not test on
+      # Intel hardware): it never launches the app. Blocking.
+      - name: Headless smoke check (macOS Intel, no app launch)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/macos/smoke-headless.sh "$APP_DIR" --arch x86_64
 
       - name: Verify Package Contents (Windows)
         if: runner.os == 'Windows'

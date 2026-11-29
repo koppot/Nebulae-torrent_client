@@ -55,7 +55,7 @@ jobs:
               "macos-arm64": {"platform": "macos-latest", "target": "aarch64-apple-darwin",
                               "args": "--target aarch64-apple-darwin",
                               "artifact_name": "Nebulae-macOS-arm64.dmg", "jre_key": "mac-aarch64"},
-              "macos-x64": {"platform": "macos-latest", "target": "x86_64-apple-darwin",
+              "macos-x64": {"platform": "macos-15-intel", "target": "x86_64-apple-darwin",
                             "args": "--target x86_64-apple-darwin",
                             "artifact_name": "Nebulae-macOS-x64.dmg", "jre_key": "mac-x64"},
               "windows": {"platform": "windows-latest", "target": "x86_64-pc-windows-msvc", "args": "",
@@ -241,7 +241,16 @@ jobs:
             libudfread fontconfig freetype
 
       - name: Bundle transmission-daemon engine (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ./scripts/bundle-macos-transmission.sh
+
+      # Intel: built on the native x86_64 runner; the script refuses any other
+      # host and checks the binary is x86_64.
+      - name: Bundle transmission-daemon engine (macOS Intel, x86_64-apple-darwin)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          NEBULAE_TARGET_ARCH: x86_64
         run: |
           ./scripts/bundle-macos-transmission.sh
 
@@ -341,6 +350,18 @@ jobs:
           }
           Write-Host "Worktree is 100% clean."
 
+      # GeoIP databases for the Intel build; the lock file pins their hashes.
+      - name: Fetch and verify locked GeoIP databases (macOS Intel)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       # tauri.conf.json's "resources/**/*" glob copies hidden files too, so a
       # .DS_Store left by Finder in src-tauri/resources would end up inside the
       # signed app. Remove them before the build; the verification after it
@@ -355,12 +376,9 @@ jobs:
 
       # No signing identity is configured, so the bundle itself stays unsealed
       # (reported as a note); each nested image is still checked. The x86_64 leg
-      # runs on an arm64 runner and bundles helpers built for the runner, so its
-      # findings are reported but do not fail the candidate (see
-      # scripts/bundle-macos-vlc.sh).
+      # runs on the native Intel runner (macos-15-intel) and is blocking like arm64.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
-        continue-on-error: ${{ matrix.target != 'aarch64-apple-darwin' }}
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
@@ -369,6 +387,15 @@ jobs:
             ARCH_ARGS=(--expect-arch x86_64)
           fi
           ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
+
+      # The only runtime evidence the Intel build gets (the owner does not test on
+      # Intel hardware): it never launches the app. Blocking.
+      - name: Headless smoke check (macOS Intel, no app launch)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/macos/smoke-headless.sh "$APP_DIR" --arch x86_64
 
       - name: Verify clean worktree after the build (L-064 b)
         shell: bash
@@ -537,7 +564,7 @@ jobs:
             echo "NOT A RELEASE ASSET. Workflow artifact for agent verification only."
             echo "source sha: $CANDIDATE_SHA"
             echo "embedded build ID <sha>-clean verified in: ${ASSETS[*]}"
-            echo "NOT checked here: DMG, NSIS installer, deb, rpm and AppImage containers (verify their extracted payloads), gates incl. baseline comparison and package manifest (c), UNVERIFIED items (d); the macOS x64 app verification is non-blocking."
+            echo "NOT checked here: DMG, NSIS installer, deb, rpm and AppImage containers (verify their extracted payloads), gates incl. baseline comparison and package manifest (c), UNVERIFIED items (d); the macOS Intel (x86_64) runtime is UNVERIFIED on Intel hardware: build-verified and headless-smoke-checked only."
             echo "Publishing requires scripts/verify-release-provenance.py to pass with a complete build record."
           } > NOT-A-RELEASE-ASSET.txt
 
