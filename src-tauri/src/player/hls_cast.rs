@@ -1054,10 +1054,12 @@ mod tests {
             "{pl}"
         );
 
+        let tok = srv.token().to_string();
         srv.stop();
+        assert!(srv.thread.is_none(), "accept thread joined");
         assert!(
-            TcpStream::connect_timeout(&a, Duration::from_millis(500)).is_err(),
-            "port closed after stop"
+            session_is_gone(a, &tok),
+            "session no longer served after stop"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1111,6 +1113,64 @@ mod tests {
             names.len()
         );
         srv.stop();
+    }
+
+    /// True when nothing at `addr` serves the session `tok`. A parallel test
+    /// can bind the ephemeral port a stopped server just released, so a
+    /// successful connect alone does not mean the stopped server still runs.
+    fn session_is_gone(addr: SocketAddr, tok: &str) -> bool {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err() {
+            return true;
+        }
+        let (h, _) = get(addr, &format!("GET /{tok}/index.m3u8 HTTP/1.1\r\n\r\n"));
+        !h.starts_with("HTTP/1.1 200")
+    }
+
+    #[test]
+    fn a_stopped_session_is_gone_even_when_another_listener_took_its_port() {
+        let dir = tmpdir("reuse");
+        let mut srv = LanServer::start(dir.clone(), loopback(), 0, Box::new(|| true)).unwrap();
+        let (a, tok) = (srv.addr, srv.token().to_string());
+        assert!(
+            !session_is_gone(a, &tok),
+            "a running server serves its token"
+        );
+        srv.stop();
+        assert!(session_is_gone(a, &tok), "nothing listens after stop");
+
+        let foreign = TcpListener::bind(a).expect("rebind the released port");
+        foreign.set_nonblocking(true).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let d2 = done.clone();
+        let answered = Arc::new(AtomicUsize::new(0));
+        let n2 = answered.clone();
+        let t = std::thread::spawn(move || {
+            while !d2.load(Ordering::SeqCst) {
+                match foreign.accept() {
+                    Ok((mut s, _)) => {
+                        s.set_nonblocking(false).unwrap();
+                        let mut buf = [0u8; 256];
+                        if s.read(&mut buf).unwrap_or(0) > 0 {
+                            n2.fetch_add(1, Ordering::SeqCst);
+                            let _ =
+                                s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                        }
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                }
+            }
+        });
+        assert!(
+            session_is_gone(a, &tok),
+            "a foreign 404 is not this session"
+        );
+        assert!(
+            answered.load(Ordering::SeqCst) > 0,
+            "the foreign listener answered the probe"
+        );
+        done.store(true, Ordering::SeqCst);
+        t.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Same length as `tok`, differing in the last character. Replacing the
