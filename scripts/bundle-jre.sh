@@ -31,6 +31,11 @@ if e is None:
 print(e["file"], e["bytes"], e["sha256"], d["release_tag"], d["version"])
 PY
 )
+# Windows-hosted python3 writes CRLF when stdout is piped; `read -r` strips
+# only the LF, so the trailing CR lands in the LAST variable (VERSION) and
+# poisons the version grep below (run 46303208570). Earlier fields
+# (FILE/BYTES/SHA/TAG) are unaffected. No-op on macOS/Linux.
+VERSION="${VERSION%$'\r'}"
 URL="https://github.com/adoptium/temurin21-binaries/releases/download/$TAG/$FILE"
 
 if [ -n "${NEBULAE_JRE_CACHE:-}" ]; then
@@ -69,6 +74,7 @@ cp -a "$HOME_DIR"/. "$DEST"/
 chmod -R u+rwX,go+rX "$DEST" || true
 JAVA="$DEST/bin/java"; [ "$KEY" = "windows-x64" ] && JAVA="$DEST/bin/java.exe"
 [ -e "$JAVA" ] || fail "JRE staging failed: $JAVA missing"
-grep -q "IMPLEMENTOR_VERSION=\"Temurin-${VERSION}" "$DEST/release" \
+# CRLF-agnostic: the staged release file itself carries CRLF line endings.
+tr -d '\r' < "$DEST/release" | grep -q "IMPLEMENTOR_VERSION=\"Temurin-${VERSION}" \
     || fail "staged JRE is not Temurin-$VERSION (see $DEST/release)"
 echo "==> Staged Temurin $VERSION into $DEST ($(find "$DEST" -type f | wc -l | tr -d ' ') files)"
