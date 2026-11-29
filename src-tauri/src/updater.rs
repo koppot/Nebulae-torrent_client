@@ -38,9 +38,10 @@ static UPDATER_IN_PROGRESS: std::sync::atomic::AtomicBool =
 static UPDATE_IS_STAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Spawns a background auto-updater check.
-/// The check is version-only and runs whether or not `auto_update_enabled` is set,
-/// so the status bar can show that a newer version exists. The preference never
-/// enables a download or install: those only happen from an explicit user action.
+/// The check is version-only and always runs, so the status bar can show that a
+/// newer version exists. No preference enables a download or install: those only
+/// happen from an explicit user action. (The stored `auto_update_enabled` field
+/// is kept for settings-file compatibility but gates nothing since 7ae6d95.)
 /// Checks at startup (after a 10s backoff) and periodically every 4 hours while
 /// the application remains running, using an atomic guard to prevent overlapping checks.
 ///
@@ -70,18 +71,13 @@ pub fn spawn_silent_background_updater(app: &tauri::AppHandle, db: Arc<crate::db
 #[cfg(desktop)]
 async fn run_single_background_update_check<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
-    db: &Arc<crate::db::Database>,
+    // Kept in the signature for callers and future availability recording; the
+    // stored preference it used to carry is deliberately ignored (no gate).
+    _db: &Arc<crate::db::Database>,
 ) {
     use tracing::{debug, warn};
 
-    // The preference does not gate the version-only check; it is logged for diagnosis.
-    let auto_update_enabled = match db.get_setting("user_settings_json") {
-        Ok(Some(json)) => serde_json::from_str::<crate::commands::settings::UserSettings>(&json)
-            .map(|settings| settings.auto_update_enabled)
-            .unwrap_or(true),
-        _ => true,
-    };
-    debug!("Running version-only update check (auto_update_enabled={auto_update_enabled}).");
+    debug!("Running version-only update check (always on; no preference gates it).");
 
     // Concurrency guard: prevent overlapping checks
     if UPDATER_IN_PROGRESS

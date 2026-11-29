@@ -1062,6 +1062,27 @@ mod tests {
     }
 
     #[test]
+    fn test_old_settings_file_with_auto_update_field_still_loads() {
+        // The Settings UI toggle was removed (nothing gates on the field since
+        // 7ae6d95), but existing settings files still carry it. It must keep
+        // deserializing — with its stored value preserved — and never be
+        // rejected or dropped as an unknown field.
+        let old_json = r#"{"download_directory": "/tmp/custom", "listening_port": 6889, "auto_update_enabled": false}"#;
+        let deserialized: UserSettings = serde_json::from_str(old_json)
+            .expect("An old settings file containing auto_update_enabled must still load");
+        assert_eq!(deserialized.download_directory, "/tmp/custom");
+        assert_eq!(deserialized.listening_port, 6889);
+        assert!(
+            !deserialized.auto_update_enabled,
+            "The stored value is preserved (and ignored) after the toggle removal"
+        );
+
+        // Round-tripping keeps the field so nothing is lost on the next save.
+        let reserialized = serde_json::to_string(&deserialized).unwrap();
+        assert!(reserialized.contains("auto_update_enabled"));
+    }
+
+    #[test]
     fn test_racing_mode_migration_preserves_false_and_defaults_missing() {
         // Existing user settings without racing_mode_enabled must default to false
         let missing_json = r#"{"download_directory": "/tmp/custom"}"#;
