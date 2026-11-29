@@ -55,9 +55,9 @@ The build may end with an updater-signing error when `TAURI_SIGNING_PRIVATE_KEY`
 
 | Script | Purpose |
 |---|---|
-| `scripts/bundle-macos-vlc.sh TARGET` | The single entry point for the VLC runtime. Downloads the official VLC 3.0.23 disk image (pinned SHA-256) and mounts it read-only. For `aarch64-apple-darwin` it runs `build-vlc-runtime.sh` and then `stage-vlc-runtime.sh`; for `x86_64-apple-darwin` it stages the unmodified official Intel runtime. |
+| `scripts/bundle-macos-vlc.sh TARGET` | The single entry point for the VLC runtime. Downloads the official VLC 3.0.23 disk image (pinned SHA-256) and mounts it read-only. For `aarch64-apple-darwin` it runs `build-vlc-runtime.sh` and then `stage-vlc-runtime.sh`; for `x86_64-apple-darwin` it does the same on a native Intel host (it refuses any other machine and never stages the unmodified official VLC). |
 | `scripts/build-vlc-runtime.sh` | Builds libbluray 1.5.0 (Meson) with its BD-J jars (Ant 1.10.18), then VLC 3.0.23 with the patches. The deployment target is `bundle.macOS.minimumSystemVersion` of `tauri.conf.json` (11.0). It compiles with `-ffile-prefix-map` and `-g0`, then fails if a build-machine path is still inside an artifact (strings or debug-map entries). Work directory: `src-tauri/vlc-runtime-build/` (git-ignored; `NEBULAE_VLC_WORK` overrides it). |
-| `scripts/apply-vlc-patches.sh` | Applies the four patches in order with zero fuzz, then checks the nine patched sources against `patches/vlc-3.0.23/patched-sources.sha256`. |
+| `scripts/apply-vlc-patches.sh` | Applies the five patches in order with zero fuzz, then checks the nine patched sources against `patches/vlc-3.0.23/patched-sources.sha256`. |
 | `scripts/stage-vlc-runtime.sh` | Combines the official files with the built ones in `src-tauri/resources/vlc/`, relocates the libraries libbluray needs, writes `licenses/`, `bundled-libraries.json` and `src-tauri/resources/build-manifest.json`, and runs the verification. |
 | `scripts/verify-vlc-runtime.sh [DIR]` | Checks a staged runtime: files, patch symbols, one libbluray version, a strict recursive Mach-O audit, signatures, and a load test in a separate process. |
 | `scripts/bundle-macos-transmission.sh` | Builds the identity-patched daemon from the pinned source, relocates its libraries, audits, writes the licenses and runs a loopback smoke test in a temporary profile. |

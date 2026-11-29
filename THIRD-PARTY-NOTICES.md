@@ -108,7 +108,7 @@ Nebulae's `transmission-daemon` integration does not enable PEX, DHT, Local Peer
 
 All platforms stage libVLC from the CI release workflow (`release.yml`):
 
-- **macOS, Apple silicon** (`scripts/bundle-macos-vlc.sh aarch64-apple-darwin`): `libvlccore.9.dylib` and every plugin except the five files below are VideoLAN's own, unmodified binaries from the official VLC 3.0.23 disk image (its SHA-256 is pinned in the script). Five files are built by Nebulae from the VLC 3.0.23 source tarball with the four patches in `patches/vlc-3.0.23/`, applied in this order by `scripts/apply-vlc-patches.sh`: `vt-305`, `navigate-menu`, `hdr-tonemap`, `bluray-playlist-id`.
+- **macOS, Apple silicon** (`scripts/bundle-macos-vlc.sh aarch64-apple-darwin`): `libvlccore.9.dylib` and every plugin except the five files below are VideoLAN's own, unmodified binaries from the official VLC 3.0.23 disk image (its SHA-256 is pinned in the script). Five files are built by Nebulae from the VLC 3.0.23 source tarball with the five patches in `patches/vlc-3.0.23/`, applied in this order by `scripts/apply-vlc-patches.sh`: `vt-305`, `navigate-menu`, `hdr-tonemap`, `bluray-playlist-id`, `bluray-menu-first`.
   - `lib/libvlc.5.dylib` (`navigate-menu`, `bluray-playlist-id`)
   - `plugins/libvideotoolbox_plugin.dylib` (`vt-305`)
   - `plugins/libcaopengllayer_plugin.dylib` (`hdr-tonemap`)
@@ -116,7 +116,7 @@ All platforms stage libVLC from the CI release workflow (`release.yml`):
   - `plugins/liblibbluray_plugin.dylib` (`bluray-playlist-id`; linked to the libbluray of section 3)
 
   Left out of the official set: `plugins.dat` (VLC rebuilds it on first launch), the `libmacosx_plugin` and `libosx_notifications_plugin` plugins of VLC.app (they need the Sparkle and Growl frameworks, which are not part of Nebulae), and the libbluray 1.4.0 jars of the official Blu-ray plugin (replaced by the 1.5.0 jars of section 3).
-- **macOS, Intel** (`scripts/bundle-macos-vlc.sh x86_64-apple-darwin`): the unmodified official Intel VLC 3.0.23 (SHA-256 pinned). Nebulae's patches are not in this runtime.
+- **macOS, Intel** (`scripts/bundle-macos-vlc.sh x86_64-apple-darwin`): the same patched runtime, built on a native Intel Mac (the script refuses any other machine and never bundles the unmodified official VLC). Not run on Intel hardware: runtime UNVERIFIED.
 - **Windows**: downloaded from `download.videolan.org` (win64 ZIP), `libvlc.dll`, `libvlccore.dll`, and `plugins/` extracted into `resources/vlc/`.
 - **Linux**: the runner's system `libvlc5` and `vlc-plugin-*` packages are copied into `resources/vlc/` for inclusion in the AppImage.
 
@@ -128,7 +128,7 @@ The official VLC plugins statically include codec and format libraries that Vide
 
 The LGPL 2.1 requires that users be able to replace the bundled LGPL library with a modified version. The libraries are separate files that Nebulae loads at run time. Users may substitute an alternative `libvlc.so.5` / `libvlc.dll` / `libvlc.dylib` in the `resources/vlc/` location within the installation. The `engine.rs` VLC loader checks `resources/vlc/` first and falls back to system paths, making substitution practical. On macOS the app's signature must be renewed after a file inside the app is replaced (`codesign --force --deep --sign - Nebulae.app`); macOS refuses an app whose signed contents have changed.
 
-Corresponding source code: the release tarball above. For the five modified macOS files, the tarball plus the four patches, which are in this repository (`patches/vlc-3.0.23/`) and in the app (`vlc/licenses/vlc-3.0.23/`, together with `SOURCE.txt`, `COPYING` and `COPYING.LIB`). `scripts/build-vlc-runtime.sh` is the build recipe (pinned versions, checksums and configure flags).
+Corresponding source code: the release tarball above. For the five modified macOS files, the tarball plus the five patches, which are in this repository (`patches/vlc-3.0.23/`) and in the app (`vlc/licenses/vlc-3.0.23/`, together with `SOURCE.txt`, `COPYING` and `COPYING.LIB`). `scripts/build-vlc-runtime.sh` is the build recipe (pinned versions, checksums and configure flags).
 
 Note: many VLC *plugins* are licensed under the GPL (version 2 or later), not the LGPL. Nebulae bundles VLC's standard plugin set. Users who need to audit individual plugin licenses should refer to the VLC source tree (`modules/`) at the upstream URL above.
 

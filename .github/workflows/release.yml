@@ -259,7 +259,7 @@ jobs:
       # (engine.rs prefers <bundle>/Contents/Resources/resources/vlc/lib)
       # so no system VLC install is required on macOS either.
       # arm64: official VLC 3.0.23 (SHA-256 pinned) + libbluray 1.5.0 with its
-      # BD-J jars + the four patches in patches/vlc-3.0.23, including
+      # BD-J jars + the five patches in patches/vlc-3.0.23, including
       # bluray-playlist-id.patch, built, relocated and verified by
       # scripts/bundle-macos-vlc.sh. A patch that does not apply fails the job.
       # x86_64: the same patched runtime, built on the native Intel runner

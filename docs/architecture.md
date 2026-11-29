@@ -134,7 +134,7 @@ If `librqbit` fails to meet Phase 1 performance criteria or if upstream maintena
 - **License**: BSD-3-Clause (fully permissive, MIT-compatible, and SignPath Foundation compliant).
 - **Build Model**: Must be compiled from source directly within CI workflows to satisfy SignPath Foundation's requirement that no unverified third-party binaries or pre-compiled C++ sidecars are packaged.
 - **Known Engineering Cost**:
-  1. C++ toolchain requirements (CMake, Ninja, Clang/MSVC, Boost dependencies) across all four GitHub Actions release matrix targets (`windows-latest`, `macos-latest` ARM64, `macos-13` x64, and `ubuntu-latest`).
+  1. C++ toolchain requirements (CMake, Ninja, Clang/MSVC, Boost dependencies) across all four GitHub Actions release matrix targets (`windows-latest`, `macos-latest` ARM64, `macos-15-intel` x64, and `ubuntu-latest`).
   2. Construction and maintenance of a custom Rust FFI shim layer (e.g. `cxx` or `bindgen`) owned directly within the Nebulae repository.
 - **Pinned Primary Baseline**: Until fallback escalation is warranted, `librqbit` is pinned at `9.0.1` (Apache-2.0), with full provenance locked in `Cargo.lock`.
 

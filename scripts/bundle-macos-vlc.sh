@@ -10,7 +10,7 @@
 #     1. downloads the official VLC 3.0.23 arm64 disk image; its SHA-256 is
 #        pinned below, the VideoLAN checksum file is not trusted at run time;
 #     2. scripts/build-vlc-runtime.sh builds libbluray 1.5.0 with its BD-J jars
-#        and VLC 3.0.23 with all four patches in patches/vlc-3.0.23, including
+#        and VLC 3.0.23 with all five patches in patches/vlc-3.0.23, including
 #        bluray-playlist-id.patch. apply-vlc-patches.sh stops the build when a
 #        patch does not apply or the patched sources differ from the recorded
 #        hashes; no step falls back to an unpatched component;
