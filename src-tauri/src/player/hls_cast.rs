@@ -1113,6 +1113,24 @@ mod tests {
         srv.stop();
     }
 
+    /// Same length as `tok`, differing in the last character. Replacing the
+    /// last character with a fixed '0' equals the token one time in sixteen.
+    fn near_miss_token(tok: &str) -> String {
+        let last = tok.chars().last().unwrap();
+        let swap = if last == '0' { '1' } else { '0' };
+        format!("{}{swap}", &tok[..tok.len() - 1])
+    }
+
+    #[test]
+    fn near_miss_token_always_differs_from_the_token() {
+        for c in "0123456789abcdef".chars() {
+            let tok = format!("{}{c}", "a".repeat(31));
+            let miss = near_miss_token(&tok);
+            assert_ne!(miss, tok, "last char {c}");
+            assert_eq!(miss.len(), tok.len());
+        }
+    }
+
     #[test]
     fn token_is_required_constant_time_and_no_cors_is_sent() {
         let dir = tmpdir("token");
@@ -1138,7 +1156,7 @@ mod tests {
         assert!(
             h.starts_with("HTTP/1.1 200") && !h.to_ascii_lowercase().contains("access-control")
         );
-        let wrong = format!("{}0", &tok[..31]);
+        let wrong = near_miss_token(&tok);
         for req in [
             "GET /index.m3u8 HTTP/1.1\r\n\r\n".to_string(),
             "GET /seg-00000000.ts HTTP/1.1\r\n\r\n".to_string(),
