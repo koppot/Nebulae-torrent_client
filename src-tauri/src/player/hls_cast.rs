@@ -1119,11 +1119,19 @@ mod tests {
     /// can bind the ephemeral port a stopped server just released, so a
     /// successful connect alone does not mean the stopped server still runs.
     fn session_is_gone(addr: SocketAddr, tok: &str) -> bool {
-        if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err() {
+        let Ok(mut c) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
+            return true;
+        };
+        // The other listener can vanish between the connect and the request, so
+        // a failed write or read means nothing answered.
+        let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+        let req = format!("GET /{tok}/index.m3u8 HTTP/1.1\r\n\r\n");
+        if c.write_all(req.as_bytes()).is_err() {
             return true;
         }
-        let (h, _) = get(addr, &format!("GET /{tok}/index.m3u8 HTTP/1.1\r\n\r\n"));
-        !h.starts_with("HTTP/1.1 200")
+        let mut head = [0u8; 12];
+        let n = c.read(&mut head).unwrap_or(0);
+        !head[..n].starts_with(b"HTTP/1.1 200")
     }
 
     #[test]
