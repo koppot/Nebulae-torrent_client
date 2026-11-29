@@ -457,6 +457,100 @@ jobs:
           fi
           echo "GIT_STATUS_AFTER=" >> candidate-source.txt
 
+      # Windows gates after the build, mirroring windows-candidate.yml. The
+      # audit tree mirrors the NSIS payload layout: the app executable and its
+      # side-by-side DLLs at the install root, the staged tree under resources/.
+      - name: Build PE audit tree (packaged resources + packaged executable)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          EXE=$(find src-tauri/target/release -maxdepth 1 -name "nebulae.exe" -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "::error::packaged nebulae.exe not found in src-tauri/target/release/"
+            exit 1
+          fi
+          rm -rf "$NEBULAE_STAGE/audit"
+          mkdir -p "$NEBULAE_STAGE/audit"
+          cp "$EXE" "$NEBULAE_STAGE/audit/nebulae.exe"
+          for dll in src-tauri/target/release/*.dll; do
+            [ -e "$dll" ] && cp "$dll" "$NEBULAE_STAGE/audit/"
+          done
+          cp -r src-tauri/resources "$NEBULAE_STAGE/audit/resources"
+          echo "Audit tree files: $(find "$NEBULAE_STAGE/audit" -type f | wc -l)"
+
+      - name: Run PE audit on packaged tree
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # --fail-on-missing: every import must resolve inside the tree or
+          # against Windows itself; nothing misplaced. --fail-on-vcredist is
+          # deliberately NOT passed here: nebulae.exe (Rust, MSVC target, no
+          # crt-static) dynamically links the MSVC runtime, which the install
+          # environment provides; the tree-level vcredist gate for the engine
+          # lives in stage_runtime.py. The summary still reports any vcredist
+          # finding so it stays visible.
+          python3 scripts/windows/pe_audit.py audit "$NEBULAE_STAGE/audit" --layout nebulae \
+            --fail-on-missing
+
+      - name: Silent install smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Locate the NSIS installer produced by the Tauri bundler.
+          $installer = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) {
+            throw "FATAL: NSIS installer not found in src-tauri\target\release\bundle\nsis"
+          }
+          Write-Host "Installer: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) MB)"
+
+          # Record installer identity.
+          $installerHash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Installer SHA-256: $installerHash"
+
+          # Silent install.
+          Write-Host "Running silent install (/S)..."
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            throw "FATAL: silent install failed with exit code $($install.ExitCode)"
+          }
+          Write-Host "Silent install succeeded (exit code 0)."
+
+          # Verify installed executable and sidecars
+          $installDir = Join-Path $env:LOCALAPPDATA "Nebulae"
+          $installedExe = Join-Path $installDir "nebulae.exe"
+          if (-not (Test-Path $installedExe)) {
+            throw "FATAL: installed nebulae.exe not found at $installedExe"
+          }
+          $exeHash = (Get-FileHash -Path $installedExe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Installed nebulae.exe SHA-256: $exeHash"
+
+          # Verify sidecar directories exist under resources
+          $resourcesDir = Join-Path $installDir "resources"
+          $vlcDir = Join-Path $resourcesDir "vlc"
+          $engineDir = Join-Path $resourcesDir "engine"
+          if (-not (Test-Path $vlcDir)) {
+            throw "FATAL: resources/vlc not found at $vlcDir"
+          }
+          if (-not (Test-Path $engineDir)) {
+            throw "FATAL: resources/engine not found at $engineDir"
+          }
+          Write-Host "Verified resources layout ($vlcDir and $engineDir exist)"
+
+          # Silent uninstall
+          $uninstaller = Join-Path $installDir "uninstall.exe"
+          if (-not (Test-Path $uninstaller)) {
+            throw "FATAL: uninstaller not found at $uninstaller"
+          }
+          Write-Host "Running silent uninstall (/S _?=$installDir)..."
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S', ("_?=" + $installDir) -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) {
+            throw "FATAL: silent uninstall failed with exit code $($uninstall.ExitCode)"
+          }
+          Write-Host "Silent uninstall succeeded (exit code 0)."
+
       - name: Prepare candidate artifact (macOS)
         if: runner.os == 'macOS'
         run: |
