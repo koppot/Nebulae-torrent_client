@@ -452,6 +452,19 @@ jobs:
             fi
           fi
 
+      # The DMG checksum must be readable from the run log (and the .sha256 file
+      # rides along in the artifact); nothing here skips or weakens a gate.
+      - name: Print candidate DMG SHA-256 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          DMG_NAME="${{ matrix.artifact_name }}"
+          if [ ! -f "$DMG_NAME" ] || [ ! -f "$DMG_NAME.sha256" ]; then
+            echo "::error::candidate DMG $DMG_NAME (or its .sha256) was not produced"
+            exit 1
+          fi
+          echo "SHA-256 of $DMG_NAME:"
+          shasum -a 256 "$DMG_NAME"
+
       - name: Prepare candidate artifact (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
