@@ -9,6 +9,9 @@ concurrency:
 
 jobs:
   build-windows:
+    # This job signs with the production updater key, so a dispatch from any
+    # other ref (a branch whose workflow file was edited) must not run it.
+    if: github.ref == 'refs/heads/release/0.2.9-rc' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
     env:
