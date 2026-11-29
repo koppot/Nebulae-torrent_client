@@ -1130,8 +1130,11 @@ mod tests {
             return true;
         }
         let mut head = [0u8; 12];
-        let n = c.read(&mut head).unwrap_or(0);
-        !head[..n].starts_with(b"HTTP/1.1 200")
+        // A short first read must not look like "not served", so fill the buffer.
+        if c.read_exact(&mut head).is_err() {
+            return true;
+        }
+        !head.starts_with(b"HTTP/1.1 200")
     }
 
     #[test]
