@@ -175,29 +175,68 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Fetch Windows Candidate Assets
+      - name: Fetch Windows candidate assets from koppot/nebulae-build-assets (pinned)
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
         run: |
-          Write-Host "==> Fetching internal candidate build assets from build-assets-v028-candidate (id: 449252695)..."
-          $releaseId = "449252695"
-          $assets = gh api repos/koppot/Nebulae-torrent_client/releases/$releaseId/assets | ConvertFrom-Json
-          foreach ($asset in $assets) {
-              Write-Host "Downloading $($asset.name)..."
-              curl.exe -fL -s -H "Authorization: token $env:GH_TOKEN" -H "Accept: application/octet-stream" "https://api.github.com/repos/koppot/Nebulae-torrent_client/releases/assets/$($asset.id)" -o $asset.name
-              if (-not (Test-Path $asset.name)) { throw "Failed to download $($asset.name)" }
-          }
-
-          # Extract licenses
-          Write-Host "==> Staging licenses..."
-          New-Item -ItemType Directory -Force -Path src-tauri/resources/licenses | Out-Null
-          tar.exe -xzf licenses.tar.gz -C src-tauri/resources
+          set -euo pipefail
+          # The five Windows candidate assets live in the same private assets
+          # repository the geo databases come from, at this pinned commit
+          # (windows-candidate/MANIFEST.txt documents their provenance: the
+          # owner's download of the draft release build-assets-v028-candidate;
+          # a draft release is not readable by a read-only GITHUB_TOKEN).
+          ASSETS_REPO="koppot/nebulae-build-assets"
+          ASSETS_COMMIT="503afb5ac75cc021549fad3b40794f1b4d6483b4"
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository (read access to $ASSETS_REPO)." >&2
+            exit 1
+          fi
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          # The token goes to git via a credential helper only (same pattern as
+          # scripts/fetch-geo-assets.sh): the helper string is passed
+          # SINGLE-QUOTED, so argv carries the literal name $GEO_ASSETS_TOKEN
+          # and the helper's sh expands it from the environment at call time.
+          # The token is never printed, never written to disk, and the temp
+          # clone is deleted on exit.
+          git -C "$TMP" init -q
+          git -C "$TMP" remote add origin "https://github.com/$ASSETS_REPO.git"
+          GIT_TERMINAL_PROMPT=0 git -C "$TMP" \
+            -c 'credential.helper=!f() { echo "username=x-access-token"; echo "password=$GEO_ASSETS_TOKEN"; }; f' \
+            fetch --depth 1 origin "$ASSETS_COMMIT" -q
+          git -C "$TMP" checkout -q FETCH_HEAD
+          REV="$(git -C "$TMP" rev-parse HEAD)"
+          if [ "$REV" != "$ASSETS_COMMIT" ]; then
+            echo "::error::assets repo HEAD $REV is not the pinned commit $ASSETS_COMMIT"
+            exit 1
+          fi
+          cp "$TMP"/windows-candidate/geo-databases.tar.gz \
+             "$TMP"/windows-candidate/licenses.tar.gz \
+             "$TMP"/windows-candidate/patched-vlc-win64-3.0.23-complete.tar.xz \
+             "$TMP"/windows-candidate/vcrt140-x64.tar.gz \
+             "$TMP"/windows-candidate/WebView2Loader.dll .
+          # Refuse ANY missing file or hash mismatch (full 64-hex pins): the
+          # sums file lives in the pinned commit and the check runs against the
+          # copies that just landed in the workspace root. The expected values
+          # are windows-candidate/MANIFEST.txt and SHASUMS.txt of that commit.
+          sha256sum -c "$TMP/windows-candidate/SHASUMS.txt"
+          echo "==> All five Windows candidate assets fetched and SHA-256 verified."
+          # geo-databases.tar.gz is verified above and then removed: no step
+          # consumes it (the geo step stages the .mmdb files themselves from
+          # the locked commit via scripts/windows/fetch-geo-assets.ps1), and
+          # an untracked .tar.gz in the repo root would fail the clean-worktree
+          # check and poison the build ID.
+          rm -f geo-databases.tar.gz
+          echo "==> Staging licenses..."
+          mkdir -p src-tauri/resources/licenses
+          tar -xzf licenses.tar.gz -C src-tauri/resources
 
           # Stage WebView2Loader.dll
-          Copy-Item WebView2Loader.dll -Destination src-tauri/ -Force
-          Copy-Item WebView2Loader.dll -Destination src-tauri/resources/ -Force
+          echo "==> Staging WebView2Loader.dll..."
+          cp WebView2Loader.dll src-tauri/
+          cp WebView2Loader.dll src-tauri/resources/
 
       - name: Fetch and verify locked GeoIP databases (Windows)
         if: runner.os == 'Windows'
