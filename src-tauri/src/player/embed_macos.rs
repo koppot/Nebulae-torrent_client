@@ -27,7 +27,7 @@ use objc2_app_kit::{
     NSWindowOrderingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize};
-use objc2_quartz_core::{CADynamicRangeHigh, CADynamicRangeStandard, CALayer};
+use objc2_quartz_core::CALayer;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use tauri::{AppHandle, Manager};
@@ -138,6 +138,27 @@ extern "C" {
     static kCGColorSpaceSRGB: *const std::ffi::c_void;
 }
 
+/// The `CADynamicRange` constants (`CADynamicRangeHigh`, `CADynamicRangeStandard`)
+/// are macOS 26.0-only symbols (`API_AVAILABLE(macos(26.0))` in QuartzCore).
+/// Statically importing them makes every link against an older SDK fail with
+/// undefined symbols (the macos-15-intel runner's Xcode 16.4 ships the macOS 15
+/// SDK) and turns them into eager dyld binds, so a minos-11.0 binary would
+/// refuse to launch on macOS < 26. Resolve them at runtime instead: `dlsym`
+/// returns the address of the exported global, whose value is the constant
+/// `NSString` object (`CADynamicRange` is an `NSString` typedef). `None` means
+/// the running system lacks the symbol and the layer keeps its default range.
+unsafe fn dynamic_range_constant(name: &str) -> Option<&'static objc2_quartz_core::CADynamicRange> {
+    let Ok(c_name) = std::ffi::CString::new(name) else {
+        return None;
+    };
+    let slot = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c_name.as_ptr()) };
+    if slot.is_null() {
+        return None;
+    }
+    let object = unsafe { *(slot as *const *const objc2_quartz_core::CADynamicRange) };
+    (!object.is_null()).then(|| unsafe { &*object })
+}
+
 /// Apply EDR (Extended Dynamic Range) settings and colorspace to a CALayer.
 ///
 /// Follows MacLC 1.3 `caopengllayer.m:1303-1340` for SDR tone-mapped output:
@@ -155,9 +176,11 @@ pub(crate) unsafe fn apply_edr_to_layer(layer: &CALayer, _is_hdr: bool) {
     #[allow(deprecated)]
     layer.setWantsExtendedDynamicRangeContent(false);
 
-    // 2. Modern dynamic range preference (macOS 14+)
+    // 2. Modern dynamic range preference (macOS 26+; symbol resolved at runtime)
     if layer.respondsToSelector(sel!(setPreferredDynamicRange:)) {
-        layer.setPreferredDynamicRange(CADynamicRangeStandard);
+        if let Some(standard) = dynamic_range_constant("CADynamicRangeStandard") {
+            layer.setPreferredDynamicRange(standard);
+        }
     }
 
     // 3. Headroom configuration (macOS 14+)
@@ -332,7 +355,9 @@ unsafe fn apply_edr_to_window(win: &NSWindow) {
         #[allow(deprecated)]
         layer.setWantsExtendedDynamicRangeContent(true);
         if layer.respondsToSelector(sel!(setPreferredDynamicRange:)) {
-            layer.setPreferredDynamicRange(CADynamicRangeHigh);
+            if let Some(high) = dynamic_range_constant("CADynamicRangeHigh") {
+                layer.setPreferredDynamicRange(high);
+            }
         }
     }
 }
