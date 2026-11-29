@@ -205,6 +205,21 @@ cp "$SRC_CVPX" "$DEST/plugins/libglconv_cvpx_plugin.dylib"
 cp "$SRC_BLURAY" "$DEST/plugins/liblibbluray_plugin.dylib"
 chmod u+w "$DEST/lib/"*.dylib "$DEST/plugins/"*.dylib
 
+# The custom images above were last modified by the copy itself, and nothing
+# later rewrites them: relocate-macos-dylibs.py re-signs only what it modifies
+# (liblibbluray_plugin). What they carry is whatever their build gave them:
+# arm64's linker ad-hoc-signs every image it links, x86_64's does not, so on an
+# Intel runner these arrive with no signature at all and verify-vlc-runtime.sh
+# refuses them. Sign them ad-hoc now, after the last modification and before
+# the verification. Ad-hoc only: production signing and notarization are
+# untouched, and liblibbluray_plugin is signed again by the relocation below
+# when that rewrites it.
+for img in lib/libvlc.5.dylib plugins/libvideotoolbox_plugin.dylib \
+           plugins/libcaopengllayer_plugin.dylib plugins/libglconv_cvpx_plugin.dylib \
+           plugins/liblibbluray_plugin.dylib; do
+  codesign --force --sign - "$DEST/$img"
+done
+
 # The Blu-ray plugin links the libbluray built by build-vlc-runtime.sh, which in
 # turn links Homebrew libraries. Bring them all into lib/ and rewrite every
 # reference. libvlccore stays the untouched official file: the process that
