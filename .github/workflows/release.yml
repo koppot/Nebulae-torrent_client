@@ -345,19 +345,26 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          # Stage OUTSIDE target/: rust-cache restores target/ between runs and
-          # strips the non-cargo blobs, which would nest the move and break
-          # the injection probe (squashfs nesting incident, engine parallel).
-          # The player is libVLC (bundled) - engine, VLC and JRE are staged
-          # OUT of resources/ because linuxdeploy fails scanning their trees;
-          # they are injected into the squashfs afterwards.
-          rm -rf src-tauri/transmission-staging-appimage
+          # Stage OUTSIDE the checkout (mirrors candidate-build.yml): staging
+          # inside the repo dirtied the worktree (deleting the tracked
+          # engine/.gitkeep; untracked non-ignored *-staging-appimage dirs),
+          # so build.rs stamped -dirty and the provenance gate refused every
+          # Linux asset in run 46313071883. Also outside target/: rust-cache
+          # restores target/ between runs and strips the non-cargo blobs,
+          # which would nest the move and break the injection probe (squashfs
+          # nesting incident, engine parallel). The player is libVLC
+          # (bundled) - engine, VLC and JRE are staged OUT of resources/
+          # because linuxdeploy fails scanning their trees; they are injected
+          # into the squashfs afterwards.
+          STAGE="${{ runner.temp }}/appimage-staging"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
           if [ -d src-tauri/resources/engine ]; then
-            mv src-tauri/resources/engine src-tauri/transmission-staging-appimage
+            mv src-tauri/resources/engine "$STAGE/transmission-staging"
+            git restore -- src-tauri/resources/engine/.gitkeep
           fi
-          rm -rf src-tauri/vlc-staging-appimage src-tauri/jre-staging-appimage
-          mv src-tauri/resources/vlc src-tauri/vlc-staging-appimage
-          mv src-tauri/resources/jre src-tauri/jre-staging-appimage
+          mv src-tauri/resources/vlc "$STAGE/vlc-staging"
+          mv src-tauri/resources/jre "$STAGE/jre-staging"
           pnpm tauri build --bundles appimage
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
@@ -367,18 +374,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # The player is libVLC (user's VLC) - only the transmission
-          # engine is injected into the AppImage squashfs.
+          # engine is injected into the AppImage squashfs. The staged trees
+          # live under runner.temp (outside the checkout), not in the repo.
+          STAGE="${{ runner.temp }}/appimage-staging"
           APPIMAGE_PATH="$(find src-tauri/target -name '*.AppImage' -type f | head -n 1)"
           OFFSET="$("$APPIMAGE_PATH" --appimage-offset)"
           dd if="$APPIMAGE_PATH" of=/tmp/appimage-runtime bs="$OFFSET" count=1 status=none
           "$APPIMAGE_PATH" --appimage-extract > /dev/null
           mkdir -p squashfs-root/usr/share/nebulae/resources/engine
           rm -rf squashfs-root/usr/share/nebulae/resources/engine
-          cp -a src-tauri/transmission-staging-appimage/. squashfs-root/usr/share/nebulae/resources/engine/
+          cp -a "$STAGE/transmission-staging/." squashfs-root/usr/share/nebulae/resources/engine/
           # Same treatment for the bundled VLC runtime and JRE.
           rm -rf squashfs-root/usr/share/nebulae/resources/vlc squashfs-root/usr/share/nebulae/resources/jre
-          cp -a src-tauri/vlc-staging-appimage squashfs-root/usr/share/nebulae/resources/vlc
-          cp -a src-tauri/jre-staging-appimage squashfs-root/usr/share/nebulae/resources/jre
+          cp -a "$STAGE/vlc-staging" squashfs-root/usr/share/nebulae/resources/vlc
+          cp -a "$STAGE/jre-staging" squashfs-root/usr/share/nebulae/resources/jre
           # Verify engine daemon is present
           if [ ! -f squashfs-root/usr/share/nebulae/resources/engine/transmission/transmission-daemon ]; then
             echo "ERROR: transmission-daemon missing from AppImage engine staging"
