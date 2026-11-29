@@ -217,11 +217,19 @@ jobs:
              "$TMP"/windows-candidate/patched-vlc-win64-3.0.23-complete.tar.xz \
              "$TMP"/windows-candidate/vcrt140-x64.tar.gz \
              "$TMP"/windows-candidate/WebView2Loader.dll .
-          # Refuse ANY missing file or hash mismatch (full 64-hex pins): the
-          # sums file lives in the pinned commit and the check runs against the
-          # copies that just landed in the workspace root. The expected values
-          # are windows-candidate/MANIFEST.txt and SHASUMS.txt of that commit.
-          sha256sum -c "$TMP/windows-candidate/SHASUMS.txt"
+          # Refuse ANY missing file or hash mismatch. The pins are embedded
+          # HERE, not read from SHASUMS.txt: a Windows runner's default
+          # core.autocrlf=true converts checked-out text files to CRLF, and
+          # sha256sum -c then looks for "name\r" (run 46292787188). The same
+          # sums are also in windows-candidate/SHASUMS.txt of the pinned
+          # commit, next to the provenance in MANIFEST.txt.
+          sha256sum -c - <<'EOF'
+          8d3e84ec9be46aefdc8afd57007e6ada8be10188b09fb7a127051f783ffb6a6a  geo-databases.tar.gz
+          fd280d2f8a2c43c8157d7730264ac9906485070fd0663e890e33534affbb0906  licenses.tar.gz
+          8995dfb20269ea2457354d90fdd921978f24db318ab956bd41671d7e1181a7e9  patched-vlc-win64-3.0.23-complete.tar.xz
+          4ac79286a2d6af2937a98aacefc75f98d615752faaf67457dc7b1edfe76f9e12  vcrt140-x64.tar.gz
+          86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5  WebView2Loader.dll
+          EOF
           echo "==> All five Windows candidate assets fetched and SHA-256 verified."
           # geo-databases.tar.gz is verified above and then removed: no step
           # consumes it (the geo step stages the .mmdb files themselves from
