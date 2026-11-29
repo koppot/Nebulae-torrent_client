@@ -462,4 +462,4 @@ echo "  not staged from the official app:${SKIPPED}"
 echo "  manifest: $RESOURCES/build-manifest.json"
 echo
 
-"$SCRIPT_DIR/verify-vlc-runtime.sh"
+NEBULAE_TARGET_ARCH="$TARGET_ARCH" "$SCRIPT_DIR/verify-vlc-runtime.sh"
