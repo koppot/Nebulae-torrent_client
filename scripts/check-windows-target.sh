@@ -17,11 +17,24 @@
 set -euo pipefail
 TARGET="${1:-x86_64-pc-windows-gnu}"
 cd "$(dirname "$0")/../src-tauri"
+# A package-manager Rust (Homebrew) can sit ahead of rustup on PATH. It has its
+# own sysroot, so it never sees the targets rustup installed and reports them
+# missing. When rustup is present, put the toolchain it selects for this
+# directory (default, override or RUSTUP_TOOLCHAIN) first, so rustc, cargo and
+# clippy-driver all come from the toolchain that holds the target's std.
+if command -v rustup >/dev/null 2>&1; then
+    RUSTUP_RUSTC="$(rustup which rustc 2>/dev/null || true)"
+    if [ -n "$RUSTUP_RUSTC" ] && [ -x "$RUSTUP_RUSTC" ]; then
+        PATH="$(dirname "$RUSTUP_RUSTC"):$PATH"
+        export PATH
+    fi
+fi
 command -v cargo >/dev/null 2>&1 || { echo "REFUSED: cargo not found" >&2; exit 1; }
 if [ ! -d "$(rustc --print target-libdir --target "$TARGET" 2>/dev/null)" ]; then
-    echo "SKIPPED: the Rust target $TARGET is not installed (rustup target add $TARGET installs it; that needs user approval, this script never does)." >&2
+    echo "SKIPPED: the Rust target $TARGET is not installed for $(command -v rustc) (rustup target add $TARGET installs it; that needs user approval, this script never does)." >&2
     exit 3
 fi
+echo "==> rustc: $(command -v rustc)"
 # generate_context! needs the gitignored frontendDist folder even for check
 mkdir -p ../dist
 cargo check --all-targets --target "$TARGET"
