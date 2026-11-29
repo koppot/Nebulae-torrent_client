@@ -21,6 +21,8 @@ Open the dmg and follow the three steps in `READ ME FIRST.txt` (also at
 
 Steps 2 and 3 are only needed the first launch.
 
+macOS Intel (x86_64): runtime UNVERIFIED on Intel. This build was build-verified and headless-smoke-checked only and has not been run on Intel hardware.
+
 ### Linux
 
 Install the `.deb` or `.rpm`, or unpack the AppImage.

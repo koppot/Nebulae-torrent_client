@@ -21,6 +21,13 @@ candidate build. Release mode REFUSES such a record, always. Only the explicit
 embedded build IDs and the record's SHA, prints that it is a candidate check,
 and never certifies an asset for publication.
 
+A record that covers an x86_64 (Intel) build must say so: "arch": "x86_64" and
+"runtime_tested": "headless-smoke-only" (top level, or one entry of a "builds" list
+that has an "arch" and a "runtime_tested" per build). The owner does not test on
+Intel hardware, so an x86_64 build may only claim a headless smoke check; any other
+value, or a missing field, is refused, and so is an Intel asset (macOS x64) with no
+x86_64 entry in the record. This applies to candidate records too.
+
 The record is bound to the approved SHA, not to asset bytes (CI builds its own
 assets; their bytes are judged by rule (a)). --require-head also demands that
 the checked-out HEAD is the approved SHA. Any unexpected error is a FAIL.
@@ -49,6 +56,9 @@ ID_RE = re.compile(rb"[0-9a-f]{40}-(?:clean|dirty|unknown)")
 DIRTY_RE = re.compile(rb"[0-9a-f]{40}-dirty")
 REQUIRED_GATES = ("baseline_comparison", "package_manifest")
 CANDIDATE_MARKER = "NOT-A-RELEASE-ASSET"
+INTEL_ARCH = "x86_64"
+INTEL_RUNTIME_TESTED = "headless-smoke-only"
+INTEL_ASSET_RE = re.compile(r"macos[-_]x64|macos[-_]intel|x86_64[-_]apple[-_]darwin", re.I)
 SKIP_EXT = (".sig", ".minisig", ".asc", ".sha256", ".sha512", ".txt", ".json", ".md")
 TAR_EXT = (".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar")
 SEVENZ_EXT = (".exe", ".msi", ".deb", ".rpm", ".dmg", ".cpio", ".hfs")  # 7z opens a dmg to its inner .hfs
@@ -246,16 +256,45 @@ def is_candidate_record(rec):
     return isinstance(rec, dict) and (rec.get("marker") == CANDIDATE_MARKER or rec.get("candidate") is True)
 
 
-def check_candidate_record(rec, sha, errs):
+def record_builds(rec):
+    """The per-build entries of a record: the "builds" list, else the top-level arch fields."""
+    builds = rec.get("builds")
+    if builds is not None:
+        return builds if isinstance(builds, list) else None
+    if "arch" in rec or "runtime_tested" in rec:
+        return [{"arch": rec.get("arch"), "runtime_tested": rec.get("runtime_tested")}]
+    return []
+
+
+def check_arch_fields(rec, assets, errs):
+    """An x86_64 build must be recorded as headless-smoke-only; an Intel asset needs an x86_64 entry."""
+    builds = record_builds(rec)
+    if builds is None or not all(isinstance(b, dict) for b in builds):
+        errs.append('record: "builds" must be a list of objects with "arch" and "runtime_tested"')
+        return
+    intel = [b for b in builds if b.get("arch") == INTEL_ARCH]
+    for b in builds:
+        if b.get("arch") not in ("arm64", INTEL_ARCH):
+            errs.append(f'record: build arch {b.get("arch")!r} is missing or not arm64/x86_64')
+    for b in intel:
+        if b.get("runtime_tested") != INTEL_RUNTIME_TESTED:
+            errs.append(f'record: x86_64 build must have runtime_tested "{INTEL_RUNTIME_TESTED}", not {b.get("runtime_tested")!r}')
+    names = [Path(a).name for a in assets]
+    if any(INTEL_ASSET_RE.search(n) for n in names) and not intel:
+        errs.append("record: an x86_64 (Intel) asset is given but the record has no x86_64 build entry with runtime_tested")
+
+
+def check_candidate_record(rec, sha, errs, assets=()):
     """Candidate mode: the record must carry the marker and name the checked SHA.
     The release rules (b)-(d) do not apply and are NOT checked."""
     if not is_candidate_record(rec) or rec.get("marker") != CANDIDATE_MARKER:
         errs.append(f"record: candidate mode requires the {CANDIDATE_MARKER} marker in the build record")
     if rec.get("sha") != sha:
         errs.append("record: sha does not match the checked SHA")
+    check_arch_fields(rec, assets, errs)
 
 
-def check_record(rec, sha, errs):
+def check_record(rec, sha, errs, assets=()):
     if is_candidate_record(rec):
         errs.append(f"record: build record is marked {CANDIDATE_MARKER} (candidate); release mode refuses it")
     if rec.get("sha") != sha:
@@ -279,6 +318,7 @@ def check_record(rec, sha, errs):
             errs.append(f"record: UNVERIFIED item not confirmed by the user: {item}")
     if rec.get("tracked_file_workaround"):
         errs.append("record: a tracked file was modified as a build workaround")
+    check_arch_fields(rec, assets, errs)
 
 
 def check_head(sha, errs):
@@ -308,9 +348,9 @@ def verify(sha, assets, record, record_only=False, require_head=False, candidate
     if record is None:
         errs.append("no build record given")
     elif candidate:
-        check_candidate_record(record, sha, errs)
+        check_candidate_record(record, sha, errs, assets)
     else:
-        check_record(record, sha, errs)
+        check_record(record, sha, errs, assets)
     return errs
 
 

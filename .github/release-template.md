@@ -12,6 +12,7 @@ Nebulae is a modern, general-purpose peer-to-peer file-transfer client built for
 - **Windows 10 / 11 (64-bit)**: `Nebulae-Setup-x64.exe` (NSIS Installer)
 - **macOS Apple Silicon (M1/M2/M3/M4/M5)**: `Nebulae-macOS-arm64.dmg` (Disk Image)
 - **macOS Intel (x86_64)**: `Nebulae-macOS-x64.dmg` (Disk Image)
+  - macOS Intel (x86_64): runtime UNVERIFIED on Intel. This build was build-verified and headless-smoke-checked only and has not been run on Intel hardware.
 
 ### What's New in this Release:
 - High-performance, local-first BitTorrent engine with Tokio async scheduling.

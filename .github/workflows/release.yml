@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       build_record:
-        description: 'Build record JSON for that SHA: sha, fresh_clone true, git_status_before and git_status_after empty, gates (baseline_comparison and package_manifest included) all passed, no waivers, every UNVERIFIED item confirmed in writing.'
+        description: 'Build record JSON for that SHA: sha, fresh_clone true, git_status_before and git_status_after empty, gates (baseline_comparison and package_manifest included) all passed, no waivers, every UNVERIFIED item confirmed in writing. For macOS Intel assets, a build entry with arch x86_64 and runtime_tested headless-smoke-only (top-level arch/runtime_tested, or a builds list with one entry per build); the gate refuses an Intel asset without it.'
         required: true
         type: string
 
@@ -70,6 +70,7 @@ jobs:
             - `Nebulae-macOS-x64.dmg` (disk image, Nebulae icon embedded in the volume)
             - `Nebulae-macOS-x64.dmg-app.zip` (direct application bundle)
             - `Nebulae-macOS-x64.dmg-app.tar.gz` (silent auto-update payload)
+            - macOS Intel (x86_64): runtime UNVERIFIED on Intel. This build was build-verified and headless-smoke-checked only and has not been run on Intel hardware.
 
           ### Embedded Optical Disc Cinema Engine
           - Embedded VLC player with native DVD, Blu-ray, and 4K UHD interactive menu playback.

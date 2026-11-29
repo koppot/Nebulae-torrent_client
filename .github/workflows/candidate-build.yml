@@ -557,7 +557,12 @@ jobs:
           sys.exit(1 if errs else 0)
           PY
           # Candidate mode: the record is marked NOT-A-RELEASE-ASSET, which release mode refuses.
-          printf '{"marker":"NOT-A-RELEASE-ASSET","sha":"%s"}\n' "$CANDIDATE_SHA" > "$RUNNER_TEMP/candidate-build-record.json"
+          # The Intel build is recorded as headless-smoke-only; the owner does not test on Intel hardware.
+          ARCH_FIELDS=""
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_FIELDS=',"arch":"x86_64","runtime_tested":"headless-smoke-only"'
+          fi
+          printf '{"marker":"NOT-A-RELEASE-ASSET","sha":"%s"%s}\n' "$CANDIDATE_SHA" "$ARCH_FIELDS" > "$RUNNER_TEMP/candidate-build-record.json"
           python3 scripts/verify-release-provenance.py --candidate --sha "$CANDIDATE_SHA" \
             --record "$RUNNER_TEMP/candidate-build-record.json" "${ASSETS[@]}"
           {
