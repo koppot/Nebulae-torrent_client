@@ -83,6 +83,12 @@ jobs:
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
       CANDIDATE_REF: ${{ github.event.inputs.ref }}
+      # Staging root for the Windows post-build PE audit (mirrors
+      # windows-candidate.yml). Outside the checkout, so the audit tree cannot
+      # dirty the worktree before the build-ID checks. Without this the bash
+      # steps would expand "$NEBULAE_STAGE/audit" to "/audit" (the Git Bash
+      # root) and fail (run 46303208570 sweep).
+      NEBULAE_STAGE: C:\nebulae-stage
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
