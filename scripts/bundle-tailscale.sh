@@ -69,6 +69,14 @@ case "$TARGET" in
       && CGO_ENABLED=0 GOOS=darwin GOARCH=${GOARCH} go build -trimpath -o "$TMP/tailscale-cli" ./cmd/tailscale )
     cp "$TMP/tailscaled" "$DEST/tailscaled"
     cp "$TMP/tailscale-cli" "$DEST/tailscale"
+    # Go's linker ad-hoc-signs arm64 Mach-O (mandatory since macOS 11) but
+    # NOT x86_64, so on the Intel runner the two binaries arrive unsigned and
+    # verify-macos-app.sh refuses them (run 46275671928). Ad-hoc re-sign both,
+    # the same treatment stage-vlc-runtime.sh gives the custom VLC images
+    # (1989ad3). Plain `codesign -dv` then reports every Apple Mach-O, arm64
+    # included, so this is unconditional and cannot break the arm64 leg.
+    codesign --force --sign - "$DEST/tailscaled"
+    codesign --force --sign - "$DEST/tailscale"
     verify_native "$DEST/tailscaled" "$GOARCH" ;;
 
   x86_64-pc-windows-msvc)
