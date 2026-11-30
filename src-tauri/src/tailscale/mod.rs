@@ -95,49 +95,22 @@ impl Paths {
         // Bundled binaries — resolved with the SAME convention as
         // find_transmission_daemon_binary (engine/transmission.rs):
         // exe-dir layouts first, macOS Contents/Resources, AppImage $APPDIR,
-        // then the Linux package prefixes (lib/nebulae, share/nebulae).
+        // exe_dir.parent() / system Linux package prefixes (/usr/lib/Nebulae).
         let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
         let exe_dir = exe.parent().ok_or("no exe dir")?;
-        let name = if cfg!(windows) {
-            "tailscaled.exe"
+        let appdir = std::env::var("APPDIR").ok().map(PathBuf::from);
+        let system_bases: &[&Path] = if cfg!(target_os = "linux") {
+            &[
+                Path::new("/usr/lib/Nebulae"),
+                Path::new("/usr/lib/nebulae"),
+                Path::new("/usr/share/nebulae"),
+            ]
         } else {
-            "tailscaled"
+            &[]
         };
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        let bases = [
-            Some(exe_dir.to_path_buf()),
-            Some(exe_dir.join("resources")),
-            Some(exe_dir.join("engine").join("tailscale")),
-            exe_dir.parent().map(|c| c.join("Resources")),
-            std::env::var("APPDIR")
-                .ok()
-                .map(|a| PathBuf::from(a).join("usr").join("share").join("nebulae")),
-            exe_dir
-                .parent()
-                .and_then(|p| p.parent())
-                .and_then(|p| p.parent())
-                .map(|prefix| prefix.join("lib").join("nebulae")),
-            exe_dir
-                .parent()
-                .and_then(|p| p.parent())
-                .and_then(|p| p.parent())
-                .map(|prefix| prefix.join("share").join("nebulae")),
-        ];
-        for base in bases.into_iter().flatten() {
-            for rel in [
-                PathBuf::from("resources").join("engine").join("tailscale"),
-                PathBuf::from("engine").join("tailscale"),
-                PathBuf::from("tailscale"),
-                PathBuf::new(),
-            ] {
-                candidates.push(base.join(&rel).join(name));
-            }
-        }
-        let bin_dir = candidates
-            .into_iter()
-            .find(|c| c.is_file())
-            .map(|c| c.parent().unwrap().to_path_buf())
-            .ok_or_else(|| {
+        let name = tailscaled_binary_name();
+        let bin_dir =
+            resolve_bin_dir_from(exe_dir, appdir.as_deref(), system_bases).ok_or_else(|| {
                 format!(
                     "bundled tailscale binaries not found (looked for {name} under \
                      exe-dir/resources, macOS Resources, $APPDIR, and the deb/rpm prefixes)"
@@ -151,24 +124,95 @@ impl Paths {
     }
 
     pub(crate) fn tailscaled(&self) -> PathBuf {
-        self.bin_dir.join(if cfg!(windows) {
-            "tailscaled.exe"
-        } else {
-            "tailscaled"
-        })
+        self.bin_dir.join(tailscaled_binary_name())
     }
 
     pub(crate) fn tailscale(&self) -> PathBuf {
-        self.bin_dir.join(if cfg!(windows) {
-            "tailscale.exe"
-        } else {
-            "tailscale"
-        })
+        self.bin_dir.join(tailscale_binary_name())
     }
 
     pub fn bundled_available(&self) -> bool {
         self.tailscaled().is_file() && self.tailscale().is_file()
     }
+}
+
+fn tailscaled_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "tailscaled.exe"
+    } else {
+        "tailscaled"
+    }
+}
+
+fn tailscale_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "tailscale.exe"
+    } else {
+        "tailscale"
+    }
+}
+
+/// Pure resolver for the directory holding bundled `tailscaled` + `tailscale`.
+/// Prefers complete pairs (`tailscaled` + `tailscale`), falling back to
+/// `tailscaled` alone so legacy partial/test fixtures remain compatible.
+fn resolve_bin_dir_from(
+    exe_dir: &Path,
+    appdir: Option<&Path>,
+    system_bases: &[&Path],
+) -> Option<PathBuf> {
+    let daemon = tailscaled_binary_name();
+    let cli = tailscale_binary_name();
+    let mut bases: Vec<PathBuf> = vec![
+        exe_dir.to_path_buf(),
+        exe_dir.join("resources"),
+        exe_dir.join("engine").join("tailscale"),
+    ];
+    if let Some(parent) = exe_dir.parent() {
+        bases.push(parent.join("Resources"));
+        bases.push(parent.join("lib").join("Nebulae"));
+        bases.push(parent.join("lib").join("nebulae"));
+        bases.push(parent.join("share").join("nebulae"));
+    }
+    if let Some(a) = appdir {
+        bases.push(a.join("usr").join("lib").join("Nebulae"));
+        bases.push(a.join("usr").join("lib").join("nebulae"));
+        bases.push(a.join("usr").join("share").join("nebulae"));
+        bases.push(a.to_path_buf());
+    }
+    if let Some(prefix) = exe_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+    {
+        bases.push(prefix.join("lib").join("Nebulae"));
+        bases.push(prefix.join("lib").join("nebulae"));
+        bases.push(prefix.join("share").join("nebulae"));
+    }
+    for sys in system_bases {
+        bases.push((*sys).to_path_buf());
+    }
+
+    let rels = [
+        PathBuf::from("resources").join("engine").join("tailscale"),
+        PathBuf::from("engine").join("tailscale"),
+        PathBuf::from("tailscale"),
+        PathBuf::new(),
+    ];
+    let mut daemon_only: Option<PathBuf> = None;
+    for base in bases {
+        for rel in &rels {
+            let dir = base.join(rel);
+            if dir.join(daemon).is_file() {
+                if dir.join(cli).is_file() {
+                    return Some(dir);
+                }
+                if daemon_only.is_none() {
+                    daemon_only = Some(dir);
+                }
+            }
+        }
+    }
+    daemon_only
 }
 
 /// Filesystem path of the private endpoint (unix); on Windows the
@@ -1636,5 +1680,99 @@ mod tests {
         assert_eq!(after, before, "node identity must persist across restart");
         shutdown_state(&state);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn write_tailscale_pair(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(tailscaled_binary_name()), b"stub-daemon").unwrap();
+        std::fs::write(dir.join(tailscale_binary_name()), b"stub-cli").unwrap();
+    }
+
+    #[test]
+    fn resolve_bin_dir_covers_deb_rpm_appimage_and_standalone_layouts() {
+        let root = std::env::temp_dir().join(format!("nebulae-ts-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+
+        // 1. Standalone colocated: <exe_dir>/resources/engine/tailscale
+        let standalone_dir = root.join("standalone");
+        let standalone_ts = standalone_dir
+            .join("resources")
+            .join("engine")
+            .join("tailscale");
+        write_tailscale_pair(&standalone_ts);
+        assert_eq!(
+            resolve_bin_dir_from(&standalone_dir, None, &[]),
+            Some(standalone_ts)
+        );
+
+        // 2. .deb / .rpm layout: <prefix>/bin/nebulae with <prefix>/lib/Nebulae/resources/engine/tailscale
+        let pkg_prefix = root.join("pkg").join("usr");
+        let pkg_exe_dir = pkg_prefix.join("bin");
+        std::fs::create_dir_all(&pkg_exe_dir).unwrap();
+        let pkg_ts = pkg_prefix
+            .join("lib")
+            .join("Nebulae")
+            .join("resources")
+            .join("engine")
+            .join("tailscale");
+        write_tailscale_pair(&pkg_ts);
+        assert_eq!(resolve_bin_dir_from(&pkg_exe_dir, None, &[]), Some(pkg_ts));
+
+        // 3. Standalone binary anywhere falling back to system /usr/lib/Nebulae base
+        let bare_standalone_dir = root.join("downloads");
+        std::fs::create_dir_all(&bare_standalone_dir).unwrap();
+        let sys_lib_nebulae = root.join("sys").join("usr").join("lib").join("Nebulae");
+        let sys_ts = sys_lib_nebulae
+            .join("resources")
+            .join("engine")
+            .join("tailscale");
+        write_tailscale_pair(&sys_ts);
+        assert_eq!(
+            resolve_bin_dir_from(&bare_standalone_dir, None, &[sys_lib_nebulae.as_path()]),
+            Some(sys_ts)
+        );
+
+        // 4. AppImage ($APPDIR/usr/share/nebulae and $APPDIR/usr/lib/Nebulae) wins over system base
+        let appdir_share = root.join("appimage-share");
+        let appimage_exe = appdir_share.join("usr").join("bin");
+        std::fs::create_dir_all(&appimage_exe).unwrap();
+        let appdir_share_ts = appdir_share
+            .join("usr")
+            .join("share")
+            .join("nebulae")
+            .join("resources")
+            .join("engine")
+            .join("tailscale");
+        write_tailscale_pair(&appdir_share_ts);
+        assert_eq!(
+            resolve_bin_dir_from(
+                &appimage_exe,
+                Some(&appdir_share),
+                &[sys_lib_nebulae.as_path()],
+            ),
+            Some(appdir_share_ts)
+        );
+
+        let appdir_lib = root.join("appimage-lib");
+        let appdir_lib_exe = appdir_lib.join("usr").join("bin");
+        std::fs::create_dir_all(&appdir_lib_exe).unwrap();
+        let appdir_lib_ts = appdir_lib
+            .join("usr")
+            .join("lib")
+            .join("Nebulae")
+            .join("resources")
+            .join("engine")
+            .join("tailscale");
+        write_tailscale_pair(&appdir_lib_ts);
+        assert_eq!(
+            resolve_bin_dir_from(
+                &appdir_lib_exe,
+                Some(&appdir_lib),
+                &[sys_lib_nebulae.as_path()],
+            ),
+            Some(appdir_lib_ts)
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
