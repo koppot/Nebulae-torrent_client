@@ -729,9 +729,10 @@ mod tests {
                 build_restream_mrl("C:\\Discs\\Banner DVD", false, None),
                 "dvdread:///C:/Discs/Banner%20DVD"
             );
+            // the bluray branch carries no title number (same as off-Windows)
             assert_eq!(
                 build_restream_mrl("C:\\Discs\\Fuuka", true, Some(2)),
-                "bluray:///C:/Discs/Fuuka#2"
+                "bluray:///C:/Discs/Fuuka"
             );
         }
         #[cfg(not(target_os = "windows"))]
