@@ -117,7 +117,8 @@
           "libssl3 | libssl1.1"
         ],
         "section": "net",
-        "priority": "optional"
+        "priority": "optional",
+        "desktopTemplate": "linux/main.desktop"
       },
       "rpm": {
         "depends": [
@@ -126,7 +127,8 @@
           "libayatana-appindicator3",
           "librsvg2",
           "openssl"
-        ]
+        ],
+        "desktopTemplate": "linux/main.desktop"
       },
       "appimage": {
         "bundleMediaFramework": false
