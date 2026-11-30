@@ -47,9 +47,9 @@ Every release publishes four official Linux artifacts:
 1. **Debian Package (`Nebulae-Linux-x86_64.deb`)**:
    - Native Debian/Ubuntu package.
    - Installs binary to `/usr/bin/nebulae`.
-   - Installs `.desktop` entry to `/usr/share/applications/nebulae.desktop`.
+   - Installs `.desktop` entry to `/usr/share/applications/Nebulae.desktop`.
    - Installs multi-resolution icons to `/usr/share/icons/hicolor/...`.
-   - Declared dependencies:
+   - Declared dependencies (compiled against WebKitGTK 4.1 on the Ubuntu 22.04 build host; `.deb` metadata keeps the `4.0` fallback option):
      - `libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37`
      - `libgtk-3-0`
      - `libayatana-appindicator3-1`
@@ -68,7 +68,7 @@ Every release publishes four official Linux artifacts:
 3. **Portable AppImage (`Nebulae-Linux-x86_64.AppImage`)**:
    - Self-contained, portable single-file executable.
    - Requires no package manager privileges.
-   - Bundles core GTK and WebKit libraries.
+   - Bundles core GTK 3 and WebKitGTK 4.1 libraries.
 
 4. **Standalone Native Binary (`nebulae-linux-x86_64`)**:
    - Raw ELF executable for power users and custom distributions.

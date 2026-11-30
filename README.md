@@ -65,9 +65,10 @@ All published binaries, installers, and packages use the approved naming convent
 
 | Platform | Target Architecture | Package / Executable |
 | :--- | :--- | :--- |
-| **Windows x64** | `x86_64-pc-windows-msvc` | `Nebulae-Setup-x64.exe` (installs `nebulae.exe`) |
-| **macOS Apple Silicon (M1/M2/M3/M4/M5)** | `aarch64-apple-darwin` | `Nebulae-macOS-arm64.dmg` (mounts `Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
-| **macOS Intel** | `x86_64-apple-darwin` | `Nebulae-macOS-x64.dmg` (mounts `Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
+| **Windows x64** | `x86_64-pc-windows-gnu` | `Nebulae-Setup-x64.exe` (installer, installs `nebulae.exe`), `Nebulae-Windows-x64-portable.zip` (portable ZIP) |
+| **macOS Apple Silicon (M1/M2/M3/M4/M5)** | `aarch64-apple-darwin` | `Nebulae-macOS-arm64.dmg`, `Nebulae-macOS-arm64.dmg-app.zip` (`Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
+| **macOS Intel** | `x86_64-apple-darwin` | `Nebulae-macOS-x64.dmg`, `Nebulae-macOS-x64.dmg-app.zip` (`Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
+| **Linux x64** | `x86_64-unknown-linux-gnu` | `Nebulae-Linux-x86_64.deb`, `Nebulae-Linux-x86_64.rpm`, `Nebulae-Linux-x86_64.AppImage`, `nebulae-linux-x86_64` (standalone) |
 | **Protocol Handler** | Cross-platform | `adc://` and `magnet:?` |
 
 ---
@@ -82,14 +83,16 @@ Detailed installation instructions covering Windows SmartScreen, macOS Gatekeepe
 
 ## Nebulae Server (Docker)
 
-Nebulae Server is a complete headless deployment powered by Nebulae Core, Nebulae’s bundled torrent engine. The Docker image includes the required server components; no separate torrent-engine installation is needed. Run the server on a NAS, home server or seedbox and control it from the desktop app's **Server** tab. Image: `ghcr.io/koppot/nebulae-server:0.2.8` (linux/amd64).
+Nebulae Server is a complete headless deployment powered by Nebulae Core, Nebulae’s bundled torrent engine. The Docker image includes the required server components; no separate torrent-engine installation is needed. Run the server on a NAS, home server or seedbox and control it from the desktop app's **Server** tab. Image: `ghcr.io/koppot/nebulae-server:0.2.9` (`linux/amd64`, digest `sha256:daa80f0c515181fd45f682a3ffd7fb3fcff365cb441a2ee9dda188d477c95a97`, built from commit `82cc86d3`; the server image was not rebuilt for subsequent `v0.2.9` desktop fixes).
 
 ```bash
 export NEBULAE_TOKEN="$(openssl rand -hex 32)"
 docker run -d --name nebulae-server --restart unless-stopped --platform linux/amd64 \
   -e NEBULAE_TOKEN="$NEBULAE_TOKEN" -p 9174:9174 -p 51413:51413 -p 51413:51413/udp \
   -v nebulae-downloads:/data/downloads -v nebulae-config:/data/config -v nebulae-watch:/data/watch \
-  ghcr.io/koppot/nebulae-server:0.2.8
+  ghcr.io/koppot/nebulae-server:0.2.9
+curl -s -H "Authorization: Bearer $NEBULAE_TOKEN" http://localhost:9174/api/v1/status
+# {"name":"nebulae-server","version":"0.2.9","engine":"transmission","active_torrents":0,"paused_torrents":0,"kill_switch_engaged":false,"bound_interface":null,"engine_version":"4.1.3 (838877323f)","build_id":"82cc86d3da81ba66046504ec64a13b76be44d1fd"}
 ```
 
 Then in the desktop app: **Settings → Server** → check **Connect to a Nebulae Server (Transmission)** (this is the UI label in the released application, connecting to the bundled Nebulae Core server) → `http://<server-ip>:9174` + token → **Test connection**.

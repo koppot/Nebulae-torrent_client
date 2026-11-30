@@ -55,9 +55,10 @@ This guide provides step-by-step, beginner-friendly instructions for installing,
 - **Executable Name**: **`nebulae`** (`nebulae.exe` on Windows)
 - **macOS Application Bundle**: **`Nebulae.app`**
 - **Installers & Disk Images**:
-  - Windows: **`Nebulae-Setup-x64.exe`**
-  - macOS Apple Silicon: **`Nebulae-macOS-arm64.dmg`**
-  - macOS Intel: **`Nebulae-macOS-x64.dmg`**
+  - Windows Installer: **`Nebulae-Setup-x64.exe`**
+  - Windows Portable: **`Nebulae-Windows-x64-portable.zip`**
+  - macOS Apple Silicon: **`Nebulae-macOS-arm64.dmg`** (`Nebulae-macOS-arm64.dmg-app.zip` archive)
+  - macOS Intel: **`Nebulae-macOS-x64.dmg`** (`Nebulae-macOS-x64.dmg-app.zip` archive)
   - Linux Debian/Ubuntu: **`Nebulae-Linux-x86_64.deb`**
   - Linux Red Hat/Fedora/openSUSE: **`Nebulae-Linux-x86_64.rpm`**
   - Linux Portable: **`Nebulae-Linux-x86_64.AppImage`**
@@ -135,7 +136,7 @@ When Nebulae launches for the first time, Windows Defender Firewall will prompt 
 Nebulae includes an integrated, silent background updater designed around explicit user consent:
 
 - **Automatic Silent Updates (Recommended & Default)**: When *"Automatically keep Nebulae updated (recommended)"* is enabled, Nebulae checks for signed releases on startup, downloads updates quietly in the background without any popups, and stages them to apply automatically when you naturally quit the application. Active torrent downloads and seeding swarms are never interrupted.
-- **Disabling Automatic Updates**: You can disable auto-updates at any time in **Settings → Options (Behavior)**. When disabled, Nebulae makes zero network requests or DNS queries to the update server.
+- **Disabling Automatic Updates**: You can disable automatic update downloads and staging at any time in **Settings → Options (Behavior)**. When disabled, Nebulae performs a read-only startup check of `latest.json` for version availability only and never downloads or stages update packages in the background.
 - **Manual Update**: You can also download the latest **`Nebulae-Setup-x64.exe`** directly from GitHub Releases and run it. The installer automatically detects your existing installation and preserves your database, settings, and active torrent transfers.
 
 ---
@@ -193,11 +194,14 @@ If using an unsigned or newly tagged community build, macOS Gatekeeper may displ
 > *"Nebulae cannot be opened because Apple cannot check it for malicious software."*
 
 #### Step-by-Step Bypass:
-1. Open **Finder** → **Applications**.
-2. **Right-click** (or hold `Control` and click) on **`Nebulae.app`**.
-3. Select **Open** from the context menu.
-4. A prompt appears asking: *"Are you sure you want to open it?"* Click **Open**.
-5. *Alternative method*: Open **System Settings** → **Privacy & Security** → scroll down to the *Security* section → click **Open Anyway** next to the notice about Nebulae.
+- **macOS 15 (Sequoia) or later**:
+  1. Attempt to open **Nebulae** from **Applications** once so macOS registers the blocked launch.
+  2. Click **Done** on the Gatekeeper dialog (do **not** move the app to Trash).
+  3. Open **System Settings** → **Privacy & Security** → scroll down to the *Security* section → click **Open Anyway** next to the notice about Nebulae.
+- **macOS 14 (Sonoma) or earlier**:
+  1. Open **Finder** → **Applications**, hold `Control` (or **right-click**) on **`Nebulae.app`**, and choose **Open**.
+  2. Click **Open** in the confirmation prompt.
+- Note that these builds are ad-hoc signed, so Apple OS folder/volume permission prompts may reappear after an app update and require re-approval once.
 
 #### Quarantine Flag Fix (Terminal):
 If macOS displays *"Nebulae is damaged and can't be opened"*, open Terminal and run:
@@ -226,7 +230,7 @@ Press Enter. Nebulae will open immediately.
 ### Updating Nebulae on macOS
 
 - **Automatic Silent Updates**: When *"Automatically keep Nebulae updated (recommended)"* is enabled, Nebulae checks for signed releases on startup, downloads verified packages quietly in the background, and replaces the application bundle in `/Applications/` non-destructively. The new version takes effect the next time Nebulae launches.
-- **Disabling Automatic Updates**: Toggle the option off at any time in **Settings → Options (Behavior)**. When toggled off, no network requests or DNS queries are made.
+- **Disabling Automatic Updates**: Toggle *"Automatically keep Nebulae updated (recommended)"* off at any time in **Settings → Options (Behavior)**. When toggled off, Nebulae still runs a read-only version availability check on startup, and skips downloading or staging updates automatically.
 - **Manual Update**: Download `Nebulae-macOS-arm64.dmg` (or `Nebulae-macOS-x64.dmg` for Intel), drag `Nebulae.app` into Applications, and click **Replace**. All preferences and torrent history remain safe in `~/Library/Application Support/ADC/`.
 
 ---
@@ -270,7 +274,7 @@ Press Enter. Nebulae will open immediately.
 ### Installation & Gatekeeper (Intel)
 
 1. Open `Nebulae-macOS-x64.dmg` and drag `Nebulae.app` into **Applications**.
-2. If Gatekeeper prompts that the developer cannot be verified, right-click `Nebulae.app` → **Open** → **Open**.
+2. If Gatekeeper blocks first launch: on **macOS 15 (Sequoia)+**, click **Done** and then open **System Settings → Privacy & Security → Open Anyway**; on **macOS 14 (Sonoma) or earlier**, Control-click (right-click) `Nebulae.app` → **Open** → **Open**.
 3. If quarantine triggers, run:
    ```bash
    xattr -cr /Applications/Nebulae.app
@@ -291,7 +295,7 @@ For in-depth architectural notes, dependency trees, and display server troublesh
 | **Operating System** | Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 38+, openSUSE Leap 15.6+ |
 | **Architecture** | 64-bit x86 (`x86_64` / `amd64`) |
 | **Desktop Environment** | GNOME, KDE Plasma, XFCE, Cinnamon, MATE, or Sway/wlroots (X11 or Wayland) |
-| **Core Libraries** | WebKitGTK 4.1 or 4.0, GTK 3, Ayatana AppIndicator, OpenSSL |
+| **Core Libraries** | WebKitGTK 4.1 (`libwebkit2gtk-4.1.so.0`; `.deb` declares `libwebkit2gtk-4.1-0 \| libwebkit2gtk-4.0-37`, `.rpm` requires `webkit2gtk4.1`), GTK 3, Ayatana AppIndicator, OpenSSL |
 
 ---
 
@@ -356,13 +360,13 @@ For in-depth architectural notes, dependency trees, and display server troublesh
   ```bash
   sudo dnf upgrade ./Nebulae-Linux-x86_64.rpm
   ```
-- **Disabling Updates**: The auto-update check can be turned off in **Settings → Options (Behavior)**.
+- **Disabling Automatic Updates**: Unchecking *"Automatically keep Nebulae updated (recommended)"* in **Settings → Options (Behavior)** disables background download and staging of updates; startup still performs a read-only release version check against `latest.json`.
 
 ---
 
 ### Linux Desktop Integration
 
-- **Application Launcher**: Registered automatically at `/usr/share/applications/nebulae.desktop`.
+- **Application Launcher**: Registered automatically at `/usr/share/applications/Nebulae.desktop`.
 - **System Tray**: Displays status in the system notification tray via Ayatana AppIndicator.
 - **Native File Choosers**: Seamlessly opens GTK file choosers (`zenity`) on GNOME/Cinnamon or Qt file choosers (`kdialog`) on KDE.
 - **MIME Associations**: Automatically handles `.torrent` files, `.adc` files, and `magnet:` links.
@@ -432,7 +436,7 @@ Nebulae desktop packages include **Nebulae Core** for downloads and seeding and 
 
 ### First Launch on macOS (Gatekeeper)
 
-The macOS beta is currently unsigned, so the first launch of the app itself requires the usual right-click → **Open** confirmation. The same applies once to the bundled player helper the first time it plays a disc: macOS 14/15 will show a "developer cannot be verified" prompt on first use — allow it via **System Settings → Privacy & Security** (or right-click → Open on the dialog flow). This happens once per install; when the project ships signed/notarized builds, this step disappears.
+macOS releases are currently ad-hoc signed and not notarized, so first launch requires approval: on **macOS 15 (Sequoia) or later**, click **Done** on the warning and choose **Open Anyway** in **System Settings → Privacy & Security**; on **macOS 14 (Sonoma) or earlier**, Control-click (right-click) `Nebulae.app` → **Open**. Playback runs in-process via the bundled `libvlc` libraries inside `Nebulae.app` (there is no separate standalone player helper app). When signed and notarized builds ship in the future, this manual step disappears.
 
 ### UHD Blu-ray & Commercial Discs (AACS Limitation)
 
