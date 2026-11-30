@@ -298,6 +298,11 @@ jobs:
           chmod -R u+rwX,go+rX src-tauri/resources/jre || true
           test -e src-tauri/resources/jre/bin/java || { echo "JRE staging failed"; find jrex | head -20; exit 1; }
           ls src-tauri/resources/jre/bin | head -3
+          # The archive in the repo root would otherwise be scooped into the
+          # workflow artifact by the *.tar.gz* / *.zip globs and make the
+          # aggregate provenance gate fail ("no Nebulae binary found inside")
+          # — run 46318641255. Delete it once staging is verified.
+          rm -f "jre.$EXT"
 
       # --- Tailscale Engine Bundling ----------------------------------------
       - name: Setup Go (macOS builds tailscale from source tag)
@@ -879,6 +884,8 @@ jobs:
             *.rpm
             *.AppImage*
             *.tar.gz*
+            !jre.tar.gz
+            !jre.zip
             *.sig
           if-no-files-found: warn
 
