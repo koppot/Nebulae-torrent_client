@@ -69,10 +69,17 @@ proves it.
 robocopy "$Stage\resources" "$Src\src-tauri\resources" /E /NFL /NDL /NJH /NJS   # exit codes 0-7 are success
 # Checkpoint 2 of 3: after copying inputs. Prints git status --porcelain; throws if it is not empty.
 .\scripts\windows\assert-clean-tree.ps1 -Label "after copying inputs"
-npx --no-install pnpm tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+# Windows PowerShell 5.1 strips the double quotes from an inline JSON argument, so pass the override as a file.
+# The file must live OUTSIDE the repository (here in %TEMP%): a file inside the checkout would make
+# the tree dirty and checkpoint 3 of 3 would fail.
+$cfg = Join-Path $env:TEMP "nebulae-tauri-override.json"
+[System.IO.File]::WriteAllText($cfg, '{"bundle":{"createUpdaterArtifacts":false}}', (New-Object System.Text.UTF8Encoding($false)))
+npx --no-install pnpm tauri build --bundles nsis --config $cfg
 ```
 No Tauri signing key is configured on this machine (measured), so the build is an unsigned test candidate;
 the config override keeps tauri.conf.json unmodified. Do not create or import a signing key.
+The inline form `--config '{"bundle":{"createUpdaterArtifacts":false}}'` fails under PowerShell 5.1
+(tauri exits 2 and builds nothing); the file form is the one that worked in round 23.
 Tauri may download the WebView2 offline installer on this step (offlineInstaller mode); the NSIS tool is already cached.
 If the installer step stalls, apply the stall rule in BUILD_FAILURE_MODES.md (capture, do not retry).
 The installer is written to src-tauri\target\release\bundle\nsis\.
