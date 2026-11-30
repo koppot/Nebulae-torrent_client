@@ -697,26 +697,54 @@ mod tests {
 
     #[test]
     fn restream_mrl_dvdread_carries_the_feature_title() {
-        let want = format!(
-            "dvdread://{}#1",
-            engine::encode_mrl_path("/Volumes/D/GLASS_FLEET_D1.ISO")
-        );
-        assert_eq!(
-            build_restream_mrl("/Volumes/D/GLASS_FLEET_D1.ISO", false, Some(1)),
-            want
-        );
+        // The MRL form differs by platform (format_disc_mrl): on Windows libVLC's
+        // disc demuxers need scheme:/// plus a literal drive letter, on the other
+        // OSes scheme:// plus the encoded absolute path. Feed each platform a
+        // realistic path and assert the literal expected MRL.
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(
+                build_restream_mrl("D:\\Videos\\GLASS_FLEET_D1.ISO", false, Some(1)),
+                "dvdread:///D:/Videos/GLASS_FLEET_D1.ISO#1"
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let want = format!(
+                "dvdread://{}#1",
+                engine::encode_mrl_path("/Volumes/D/GLASS_FLEET_D1.ISO")
+            );
+            assert_eq!(
+                build_restream_mrl("/Volumes/D/GLASS_FLEET_D1.ISO", false, Some(1)),
+                want
+            );
+        }
     }
 
     #[test]
     fn restream_mrl_without_title_and_the_bluray_form() {
-        assert_eq!(
-            build_restream_mrl("/Discs/Banner DVD", false, None),
-            format!("dvdread://{}", engine::encode_mrl_path("/Discs/Banner DVD"))
-        );
-        assert_eq!(
-            build_restream_mrl("/Discs/Fuuka", true, Some(2)),
-            format!("bluray://{}", engine::encode_mrl_path("/Discs/Fuuka"))
-        );
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(
+                build_restream_mrl("C:\\Discs\\Banner DVD", false, None),
+                "dvdread:///C:/Discs/Banner%20DVD"
+            );
+            assert_eq!(
+                build_restream_mrl("C:\\Discs\\Fuuka", true, Some(2)),
+                "bluray:///C:/Discs/Fuuka#2"
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(
+                build_restream_mrl("/Discs/Banner DVD", false, None),
+                format!("dvdread://{}", engine::encode_mrl_path("/Discs/Banner DVD"))
+            );
+            assert_eq!(
+                build_restream_mrl("/Discs/Fuuka", true, Some(2)),
+                format!("bluray://{}", engine::encode_mrl_path("/Discs/Fuuka"))
+            );
+        }
     }
 
     #[test]
@@ -971,9 +999,19 @@ mod tests {
 
     #[test]
     fn restream_mrl_title_zero_is_omitted() {
-        assert_eq!(
-            build_restream_mrl("/Discs/D1.ISO", false, Some(0)),
-            format!("dvdread://{}", engine::encode_mrl_path("/Discs/D1.ISO"))
-        );
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(
+                build_restream_mrl("C:\\Discs\\D1.ISO", false, Some(0)),
+                "dvdread:///C:/Discs/D1.ISO"
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(
+                build_restream_mrl("/Discs/D1.ISO", false, Some(0)),
+                format!("dvdread://{}", engine::encode_mrl_path("/Discs/D1.ISO"))
+            );
+        }
     }
 }
