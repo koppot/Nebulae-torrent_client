@@ -8,19 +8,19 @@ Nebulae Server runs Nebulae Core on a NAS, home server, VPS or seedbox. The Dock
 git clone https://github.com/koppot/Nebulae-torrent_client.git
 cd Nebulae-torrent_client/server/docker
 cp .env.example .env        # set NEBULAE_TOKEN (openssl rand -hex 32)
-docker compose up -d        # pulls ghcr.io/koppot/nebulae-server:0.2.8
+docker compose up -d        # pulls ghcr.io/koppot/nebulae-server:0.2.9
 ```
 
 Then in the desktop client: Settings → Server → URL `http://<server-ip>:9174` and the token.
 
-**The authoritative guide is [`docs/nebulae-server.md`](../docs/nebulae-server.md)**: architecture, install with Compose or `docker run`, Linux / Windows / macOS / Unraid notes, desktop connection steps, security, trackers, update/backup/rollback and troubleshooting. The published image `ghcr.io/koppot/nebulae-server:0.2.8` is **linux/amd64 only**.
+**The authoritative guide is [`docs/nebulae-server.md`](../docs/nebulae-server.md)**: architecture, install with Compose or `docker run`, Linux / Windows / macOS / Unraid notes, desktop connection steps, security, trackers, update/backup/rollback and troubleshooting. The published image `ghcr.io/koppot/nebulae-server:0.2.9` is **linux/amd64 only**.
 
 ## Docker Compose Configuration (`server/docker/.env`)
 
 | Variable | Default | Description |
 |---|---|---|
 | `NEBULAE_TOKEN` | **(required)** | Bearer token for API authentication |
-| `NEBULAE_TAG` | `0.2.8` | Image tag |
+| `NEBULAE_TAG` | `0.2.9` | Image tag |
 | `NEBULAE_HOST_PORT` | `9174` | Host port for the REST API |
 | `DOWNLOAD_DIR` | named volume | Host path for downloads |
 | `WATCH_DIR` | named volume | Host path for the .torrent watch folder |
@@ -103,7 +103,7 @@ Expected response:
 ```json
 {
     "name": "nebulae-server",
-    "version": "0.2.8",
+    "version": "0.2.9",
     "engine": "transmission",
     "engine_version": "4.1.3 (838877323f)",
     "build_id": "<git commit>",

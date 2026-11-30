@@ -4,7 +4,7 @@
 services:
   nebulae-server:
     # Published image by default; `docker compose build` builds the same tag from source.
-    image: "${NEBULAE_IMAGE:-ghcr.io/koppot/nebulae-server}:${NEBULAE_TAG:-0.2.8}"
+    image: "${NEBULAE_IMAGE:-ghcr.io/koppot/nebulae-server}:${NEBULAE_TAG:-0.2.9}"
     build:
       context: ../..
       dockerfile: server/docker/Dockerfile
