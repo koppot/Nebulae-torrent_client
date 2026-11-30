@@ -38,15 +38,20 @@ static UPDATER_IN_PROGRESS: std::sync::atomic::AtomicBool =
 static UPDATE_IS_STAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Spawns a background auto-updater check.
-/// The check is version-only and always runs, so the status bar can show that a
-/// newer version exists. No preference enables a download or install: those only
-/// happen from an explicit user action. (The stored `auto_update_enabled` field
-/// is kept for settings-file compatibility but gates nothing since 7ae6d95.)
+/// The version-only check always runs, so the status bar can show that a newer
+/// version exists whether or not automatic staging is enabled. With the user's
+/// `auto_update_enabled` preference on (the default), an available update is
+/// then downloaded, verified and staged in the background: on macOS/Linux,
+/// `update.install` swaps the bundle on disk and takes effect on the next
+/// launch; on Windows the payload is staged in memory and applied on the
+/// natural quit. With the preference off, the available update is only
+/// recorded; the user downloads it from the manual action in Settings.
 /// Checks at startup (after a 10s backoff) and periodically every 4 hours while
 /// the application remains running, using an atomic guard to prevent overlapping checks.
 ///
-/// Invariant: Detecting an update only records its availability and emits an event.
-/// It NEVER automatically initiates download or installation.
+/// Invariant: With automatic staging enabled, a detected update is downloaded
+/// and verified through the tauri updater plugin (minisign, embedded pubkey)
+/// before it is staged; detection alone records availability and never installs.
 #[cfg(desktop)]
 pub fn spawn_silent_background_updater(app: &tauri::AppHandle, db: Arc<crate::db::Database>) {
     let handle = app.clone();
@@ -71,13 +76,11 @@ pub fn spawn_silent_background_updater(app: &tauri::AppHandle, db: Arc<crate::db
 #[cfg(desktop)]
 async fn run_single_background_update_check<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
-    // Kept in the signature for callers and future availability recording; the
-    // stored preference it used to carry is deliberately ignored (no gate).
-    _db: &Arc<crate::db::Database>,
+    db: &Arc<crate::db::Database>,
 ) {
-    use tracing::{debug, warn};
+    use tracing::{debug, info, warn};
 
-    debug!("Running version-only update check (always on; no preference gates it).");
+    debug!("Running background update check (version-only part always runs).");
 
     // Concurrency guard: prevent overlapping checks
     if UPDATER_IN_PROGRESS
@@ -101,9 +104,51 @@ async fn run_single_background_update_check<R: tauri::Runtime>(
     }
     let _guard = Guard;
 
-    // Check only: detecting an update records its info but NEVER downloads or installs!
-    if let Err(e) = check_for_updates_impl(handle).await {
-        warn!("Background update check failed: {e}");
+    // The version-only check always runs: availability recording, the pending
+    // state and the status-bar notice work whether or not staging is enabled.
+    match check_for_updates_impl(handle).await {
+        Ok(Some(info)) => {
+            // Strict gate read from SQLite settings: only the staging step is
+            // gated; the check itself always ran above.
+            let auto_update_enabled = match db.get_setting("user_settings_json") {
+                Ok(Some(json)) => {
+                    if let Ok(settings) =
+                        serde_json::from_str::<crate::commands::settings::UserSettings>(&json)
+                    {
+                        settings.auto_update_enabled
+                    } else {
+                        true
+                    }
+                }
+                _ => true,
+            };
+            if auto_update_enabled {
+                info!(
+                    "Auto-update enabled: downloading and staging update {} (current: {}) in the background.",
+                    info.version, info.current_version
+                );
+                // Reuses the pending update recorded above (no second feed
+                // request), downloads and verifies the payload through the
+                // updater plugin, and stages it: macOS/Linux install() on disk
+                // (effective next launch); Windows staged in memory, applied on
+                // the natural quit.
+                if let Err(e) = download_and_install_update_impl(handle).await {
+                    warn!(
+                        "Automatic download/staging of update {} failed: {e}",
+                        info.version
+                    );
+                }
+            } else {
+                debug!(
+                    "Update {} available; automatic staging is off, it can be downloaded from Settings.",
+                    info.version
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            warn!("Background update check failed: {e}");
+        }
     }
 }
 
@@ -196,8 +241,8 @@ pub async fn check_for_updates_impl<R: tauri::Runtime>(
 }
 
 #[cfg(desktop)]
-pub async fn download_and_install_update_impl(
-    handle: &tauri::AppHandle,
+pub async fn download_and_install_update_impl<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
 ) -> Result<AvailableUpdateInfo, String> {
     use tauri::{Emitter, Manager};
     use tracing::{info, warn};
@@ -476,7 +521,110 @@ mod tests {
             format!("{os}-{}", std::env::consts::ARCH)
         }
 
-        async fn serve(version: &str) -> (String, Arc<Hits>) {
+        /// The fake feed's payload bytes.
+        const PAYLOAD: &[u8] = b"fake-update-payload";
+
+        /// Fixed-seed minisign-compatible signer for the fake feed.
+        ///
+        /// The plugin verifies downloads with minisign-verify 0.3.0 against the
+        /// pubkey embedded in the plugin config, so the fake feed must serve
+        /// genuinely signed payloads for the staging path to be reachable in a
+        /// test. Formats follow minisign-verify 0.3.0: the public key file is
+        /// `untrusted comment` + base64("Ed" || key_id(8) || ed25519 pk(32)); the
+        /// signature file is `untrusted comment` + base64("Ed" || key_id ||
+        /// ed25519 sig(64)) + `trusted comment: …` + base64(global sig), where
+        /// the global signature covers the 64-byte signature followed by the
+        /// trusted-comment text, and the legacy "Ed" algorithm signs the raw
+        /// payload. The plugin rejects a `version:` field in the trusted comment
+        /// that differs from the announced version, so the comment carries the
+        /// served version. The signing seed is fixed, making every signature
+        /// deterministic. This keypair exists only inside these tests; production
+        /// builds keep using the real embedded pubkey.
+        struct TestSigner {
+            signing: ed25519_dalek::SigningKey,
+            key_id: [u8; 8],
+        }
+
+        impl TestSigner {
+            fn new() -> Self {
+                // RFC 8032 test-vector seed; deterministic, no randomness needed.
+                let seed: [u8; 32] = [
+                    0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92,
+                    0xec, 0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b,
+                    0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60,
+                ];
+                Self {
+                    signing: ed25519_dalek::SigningKey::from_bytes(&seed),
+                    key_id: *b"NEBTEST!",
+                }
+            }
+
+            /// The plugin-config value: base64 of the whole public-key file text.
+            fn pubkey_config_value(&self) -> String {
+                use base64::Engine;
+                let key_file = format!(
+                    "untrusted comment: nebulae fake-feed test key\n{}\n",
+                    base64::engine::general_purpose::STANDARD.encode(self.public_key_bin())
+                );
+                base64::engine::general_purpose::STANDARD.encode(key_file)
+            }
+
+            fn public_key_bin(&self) -> Vec<u8> {
+                let mut bin = Vec::with_capacity(42);
+                bin.extend_from_slice(b"Ed");
+                bin.extend_from_slice(&self.key_id);
+                bin.extend_from_slice(self.signing.verifying_key().as_bytes());
+                bin
+            }
+
+            /// A full minisign signature file (unencoded) for `data`.
+            fn signature_file(&self, data: &[u8], version: &str) -> String {
+                use base64::Engine;
+                use ed25519_dalek::Signer;
+                let sig = self.signing.sign(data).to_bytes();
+                let mut sig_bin = Vec::with_capacity(74);
+                sig_bin.extend_from_slice(b"Ed");
+                sig_bin.extend_from_slice(&self.key_id);
+                sig_bin.extend_from_slice(&sig);
+                let trusted = format!("timestamp:0\tfile:update.bin\tversion:{version}");
+                let mut global_message = Vec::with_capacity(sig.len() + trusted.len());
+                global_message.extend_from_slice(&sig);
+                global_message.extend_from_slice(trusted.as_bytes());
+                let global_sig = self.signing.sign(&global_message).to_bytes();
+                format!(
+                    "untrusted comment: signature from nebulae fake-feed test key\n{}\ntrusted comment: {}\n{}\n",
+                    base64::engine::general_purpose::STANDARD.encode(sig_bin),
+                    trusted,
+                    base64::engine::general_purpose::STANDARD.encode(global_sig)
+                )
+            }
+
+            /// The `signature` value for latest.json: base64 of the signature file
+            /// text (the plugin decodes it once and parses the file text).
+            fn signature(&self, data: &[u8], version: &str) -> String {
+                use base64::Engine;
+                base64::engine::general_purpose::STANDARD.encode(self.signature_file(data, version))
+            }
+        }
+
+        /// Shared axum state for the fake feed: hit counters, base URL, the
+        /// announced version, the precomputed signature and the served bytes.
+        type FeedState = (
+            Arc<Hits>,
+            Arc<std::sync::Mutex<String>>,
+            String,
+            String,
+            Vec<u8>,
+        );
+
+        /// Serves `served` as the downloadable bytes, with a latest.json whose
+        /// signature is computed over `signed_over`. Passing different byte
+        /// slices exercises minisign rejection of a tampered payload.
+        async fn serve_payload(
+            version: &str,
+            served: &[u8],
+            signed_over: &[u8],
+        ) -> (String, Arc<Hits>) {
             use axum::{extract::State, routing::get, Json, Router};
             let hits = Arc::new(Hits::default());
             let base = Arc::new(std::sync::Mutex::new(String::new()));
@@ -484,37 +632,34 @@ mod tests {
             let addr = listener.local_addr().unwrap();
             *base.lock().unwrap() = format!("http://{addr}");
             let version = version.to_string();
-            let feed_state = (hits.clone(), base.clone(), version);
+            let signer = TestSigner::new();
+            let signature = signer.signature(signed_over, &version);
+            let served = served.to_vec();
+            let feed_state = (hits.clone(), base.clone(), version, signature, served);
             let app = Router::new()
                 .route(
                     "/latest.json",
-                    get(
-                        |State((hits, base, version)): State<(
-                            Arc<Hits>,
-                            Arc<std::sync::Mutex<String>>,
-                            String,
-                        )>| async move {
-                            hits.feed.fetch_add(1, Ordering::SeqCst);
-                            let url = format!("{}/download", base.lock().unwrap());
-                            Json(serde_json::json!({
-                                "version": version,
-                                "notes": "fake feed",
-                                "platforms": {
-                                    platform_key(): { "url": url, "signature": "unused" }
-                                }
-                            }))
-                        },
-                    ),
+                    get(|State((hits, base, version, signature, _served)): State<FeedState>| async move {
+                        hits.feed.fetch_add(1, Ordering::SeqCst);
+                        let url = format!("{}/download", base.lock().unwrap());
+                        Json(serde_json::json!({
+                            "version": version,
+                            "notes": "fake feed",
+                            "platforms": {
+                                platform_key(): { "url": url, "signature": signature }
+                            }
+                        }))
+                    }),
                 )
                 .route(
                     "/download",
                     get({
                         let hits = hits.clone();
-                        move || {
+                        move |State((.., served)): State<FeedState>| {
                             let hits = hits.clone();
                             async move {
                                 hits.download.fetch_add(1, Ordering::SeqCst);
-                                "payload"
+                                served
                             }
                         }
                     }),
@@ -526,12 +671,16 @@ mod tests {
             (format!("http://{addr}/latest.json"), hits)
         }
 
-        fn build_app(endpoint: &str) -> tauri::App<tauri::test::MockRuntime> {
+        async fn serve(version: &str) -> (String, Arc<Hits>) {
+            serve_payload(version, PAYLOAD, PAYLOAD).await
+        }
+
+        fn build_app(endpoint: &str, pubkey: &str) -> tauri::App<tauri::test::MockRuntime> {
             let mut context = tauri::test::mock_context(tauri::test::noop_assets());
             context.config_mut().plugins.0.insert(
                 "updater".to_string(),
                 serde_json::json!({
-                    "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ1MkNBQThCQkJCQzZGNDEKUldSQmI3eTdpNm9zUmFSM2RQOVlHZllGeFM1dHlpNU5JRitYaytjK3BNMTFwMHYrZjB4VHNuQ1dQNk5ZNGJ2OUI=",
+                    "pubkey": pubkey,
                     "endpoints": [endpoint],
                     "dangerous-insecure-transport-protocol": true
                 }),
@@ -578,29 +727,162 @@ mod tests {
             lock.as_ref().map(|(_, info)| info.version.clone())
         }
 
-        async fn background_check(
+        fn staged_flag(app: &tauri::App<tauri::test::MockRuntime>) -> bool {
+            use tauri::Manager;
+            let state = app.state::<StagedUpdateState>();
+            let lock = state.0.lock().unwrap();
+            lock.is_some()
+        }
+
+        async fn background_check_full(
             version: &str,
+            served: &[u8],
+            signed_over: &[u8],
             auto_update: bool,
-        ) -> (Option<String>, usize, usize) {
+        ) -> (Option<String>, usize, usize, bool) {
+            let signer = TestSigner::new();
+            let pubkey = signer.pubkey_config_value();
             let _serial = SERIAL.lock().await;
-            let (endpoint, hits) = serve(version).await;
-            let app = build_app(&endpoint);
+            let (endpoint, hits) = serve_payload(version, served, signed_over).await;
+            let app = build_app(&endpoint, &pubkey);
             let (db, dir) = db_with_auto_update(auto_update);
             run_single_background_update_check(app.handle(), &db).await;
             let out = (
                 pending_version(&app),
                 hits.feed.load(Ordering::SeqCst),
                 hits.download.load(Ordering::SeqCst),
+                staged_flag(&app),
             );
             let _ = std::fs::remove_dir_all(dir);
             out
         }
 
+        async fn background_check(
+            version: &str,
+            auto_update: bool,
+        ) -> (Option<String>, usize, usize) {
+            let (pending, feed, download, _staged) =
+                background_check_full(version, PAYLOAD, PAYLOAD, auto_update).await;
+            (pending, feed, download)
+        }
+
         #[tokio::test]
-        async fn auto_update_on_newer_version_is_recorded_without_download() {
-            let (pending, feed, download) = background_check("99.0.0", true).await;
-            assert_eq!(pending.as_deref(), Some("99.0.0"));
-            assert_eq!((feed, download), (1, 0));
+        async fn auto_update_on_newer_version_stages_the_update() {
+            let (pending, feed, download, staged) =
+                background_check_full("99.0.0", PAYLOAD, PAYLOAD, true).await;
+            assert_eq!(
+                (feed, download),
+                (1, 1),
+                "with auto-update on, the background check must download after the check"
+            );
+            assert_eq!(
+                pending, None,
+                "the pending update is consumed by the download/staging step"
+            );
+            if cfg!(windows) {
+                assert!(
+                    staged,
+                    "on Windows the verified payload must be staged in memory for the quit hook"
+                );
+            } else {
+                // macOS/Linux staging swaps the bundle on disk; a mock-runtime test
+                // binary has no app bundle, so install() refuses the swap and the
+                // impl surfaces the error. The gate, the check, the download and the
+                // minisign verification are all exercised above; the disk-swap
+                // itself needs a real bundle and is covered in production.
+                assert!(!staged);
+            }
+        }
+
+        #[tokio::test]
+        async fn auto_update_on_rejects_a_tampered_payload() {
+            let (pending, feed, download, staged) =
+                background_check_full("99.0.0", b"tampered-payload", PAYLOAD, true).await;
+            assert_eq!(
+                (feed, download),
+                (1, 1),
+                "the download is attempted, then the plugin's minisign check rejects it"
+            );
+            assert_eq!(pending, None);
+            assert!(
+                !staged,
+                "a payload whose signature does not verify must never reach staging"
+            );
+        }
+
+        #[tokio::test]
+        async fn verified_payload_reaches_staging_and_tampered_is_rejected() {
+            let _serial = SERIAL.lock().await;
+            let signer = TestSigner::new();
+            let pubkey = signer.pubkey_config_value();
+
+            // Valid signature: the plugin's minisign check accepts the fake
+            // payload and the impl proceeds to the staging step.
+            let (endpoint, hits) = serve_payload("99.0.0", PAYLOAD, PAYLOAD).await;
+            let app = build_app(&endpoint, &pubkey);
+            let (_db, dir) = db_with_auto_update(true);
+            check_for_updates_impl(app.handle())
+                .await
+                .expect("check")
+                .expect("update available");
+            let result = download_and_install_update_impl(app.handle()).await;
+            #[cfg(windows)]
+            {
+                let info = result.expect("a verified payload must stage on Windows");
+                assert_eq!(info.version, "99.0.0");
+                assert!(
+                    staged_flag(&app),
+                    "the verified payload must be staged in memory for the quit hook"
+                );
+            }
+            #[cfg(not(windows))]
+            {
+                let err = result.expect_err("a mock-runtime test binary has no app bundle to swap");
+                assert!(
+                    err.starts_with("Failed to install staged update"),
+                    "a validly signed payload must get past download verification and reach \
+                     the install/staging step, got: {err}"
+                );
+            }
+            assert_eq!(hits.download.load(Ordering::SeqCst), 1);
+            let _ = std::fs::remove_dir_all(dir);
+
+            // Tampered payload: signature computed over different bytes than
+            // served; the plugin's minisign verification must reject the
+            // download before anything is staged.
+            let (endpoint, _hits) = serve_payload("99.0.0", b"tampered-payload", PAYLOAD).await;
+            let app = build_app(&endpoint, &pubkey);
+            let (_db, dir) = db_with_auto_update(true);
+            check_for_updates_impl(app.handle())
+                .await
+                .expect("check")
+                .expect("update available");
+            let err = download_and_install_update_impl(app.handle())
+                .await
+                .expect_err("a tampered payload must be rejected");
+            assert!(
+                err.starts_with("Update download failed"),
+                "the minisign check must reject the tampered payload at download time, got: {err}"
+            );
+            assert!(
+                !staged_flag(&app),
+                "nothing may be staged from a tampered payload"
+            );
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[tokio::test]
+        async fn auto_update_on_same_version_reports_no_update() {
+            let app_version = {
+                let signer = TestSigner::new();
+                let pubkey = signer.pubkey_config_value();
+                let probe = build_app("http://127.0.0.1:9/latest.json", &pubkey);
+                probe.package_info().version.to_string()
+            };
+            let (pending, feed, download, staged) =
+                background_check_full(&app_version, PAYLOAD, PAYLOAD, true).await;
+            assert_eq!(pending, None);
+            assert_eq!((feed, download, staged), (1, 0, false));
         }
 
         #[tokio::test]
@@ -615,7 +897,8 @@ mod tests {
         async fn auto_update_off_same_version_reports_no_update() {
             let _serial = SERIAL.lock().await;
             let app_version = {
-                let probe = build_app("http://127.0.0.1:9/latest.json");
+                let pubkey = TestSigner::new().pubkey_config_value();
+                let probe = build_app("http://127.0.0.1:9/latest.json", &pubkey);
                 probe.package_info().version.to_string()
             };
             drop(_serial);
@@ -630,7 +913,10 @@ mod tests {
             let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = closed.local_addr().unwrap();
             drop(closed);
-            let app = build_app(&format!("http://{addr}/latest.json"));
+            let app = build_app(
+                &format!("http://{addr}/latest.json"),
+                &TestSigner::new().pubkey_config_value(),
+            );
             let (db, dir) = db_with_auto_update(false);
             run_single_background_update_check(app.handle(), &db).await;
             assert_eq!(pending_version(&app), None);
@@ -641,7 +927,7 @@ mod tests {
         async fn manual_check_works_with_auto_update_off() {
             let _serial = SERIAL.lock().await;
             let (endpoint, hits) = serve("99.0.0").await;
-            let app = build_app(&endpoint);
+            let app = build_app(&endpoint, &TestSigner::new().pubkey_config_value());
             let (_db, dir) = db_with_auto_update(false);
             let info = check_for_updates_impl(app.handle())
                 .await
