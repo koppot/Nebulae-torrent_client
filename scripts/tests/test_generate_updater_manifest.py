@@ -54,6 +54,15 @@ def mac_sig(directory):
         base64.b64encode(raw).decode() + "\n", encoding="utf-8")
 
 
+def win_sig(directory):
+    sig_dir = Path(directory) / "artifacts" / "win"
+    sig_dir.mkdir(parents=True, exist_ok=True)
+    raw = (b"signature bytes\n"
+           b"trusted comment: timestamp file:Nebulae-Setup-x64.exe\tversion:0.2.9\n")
+    (sig_dir / "Nebulae-Setup-x64.exe.sig").write_text(
+        base64.b64encode(raw).decode() + "\n", encoding="utf-8")
+
+
 class GenerateUpdaterManifest(unittest.TestCase):
     def run_script(self, cwd, *args):
         return subprocess.run(
@@ -114,6 +123,68 @@ class GenerateUpdaterManifest(unittest.TestCase):
             r = self.run_script(d, "--sha", SHA, "--record", str(rec), str(other))
             self.assertEqual(r.returncode, 1)
             self.assertIn("no verified asset", r.stderr)
+            self.assertFalse((Path(d) / "latest.json").exists())
+
+    # --- --tag and --needle parameterization (round 25) -----------------------
+
+    def test_tag_is_used_in_the_download_urls(self):
+        with tempfile.TemporaryDirectory() as d:
+            asset = mac_asset(d)
+            mac_sig(d)
+            rec = Path(d) / "record.json"
+            rec.write_text(json.dumps(good_record()))
+            r = self.run_script(d, "--sha", SHA, "--record", str(rec),
+                                "--tag", "v0.2.9", str(asset))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            manifest = json.loads((Path(d) / "latest.json").read_text())
+            self.assertTrue(manifest["platforms"]["darwin-aarch64"]["url"]
+                            .endswith("/releases/download/v0.2.9/Nebulae-macOS-arm64.dmg-app.tar.gz"))
+
+    def test_default_tag_is_test_builds(self):
+        with tempfile.TemporaryDirectory() as d:
+            asset = mac_asset(d)
+            mac_sig(d)
+            rec = Path(d) / "record.json"
+            rec.write_text(json.dumps(good_record()))
+            r = self.run_script(d, "--sha", SHA, "--record", str(rec), str(asset))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            manifest = json.loads((Path(d) / "latest.json").read_text())
+            self.assertIn("/releases/download/test-builds/",
+                          manifest["platforms"]["darwin-aarch64"]["url"])
+
+    def test_windows_needle_override_accepts_the_release_installer_name(self):
+        # The released installer's trusted comment names Nebulae-Setup-x64.exe;
+        # the default needle setup.exe does not match it. With only the mac
+        # payload verified, an accepted windows needle surfaces as the later
+        # "no verified asset" refusal, while the default needle fails earlier
+        # in the trusted-comment check.
+        with tempfile.TemporaryDirectory() as d:
+            asset = mac_asset(d)
+            win_sig(d)
+            rec = Path(d) / "record.json"
+            rec.write_text(json.dumps(good_record()))
+            r = self.run_script(d, "--sha", SHA, "--record", str(rec), str(asset))
+            self.assertEqual(r.returncode, 1, "default needle must not match the release comment")
+            self.assertIn("does not match expected file needle", r.stderr)
+            self.assertFalse((Path(d) / "latest.json").exists())
+
+            r = self.run_script(d, "--sha", SHA, "--record", str(rec),
+                                "--needle", "windows-x86_64=Nebulae-Setup-x64.exe", str(asset))
+            self.assertEqual(r.returncode, 1)
+            # past the needle check: the windows payload is simply not verified
+            self.assertIn("no verified asset for platform(s) windows-x86_64", r.stderr)
+            self.assertFalse((Path(d) / "latest.json").exists())
+
+    def test_a_malformed_needle_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            asset = mac_asset(d)
+            mac_sig(d)
+            rec = Path(d) / "record.json"
+            rec.write_text(json.dumps(good_record()))
+            r = self.run_script(d, "--sha", SHA, "--record", str(rec),
+                                "--needle", "no-separator", str(asset))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("PLATFORM=TEXT", r.stderr)
             self.assertFalse((Path(d) / "latest.json").exists())
 
 
