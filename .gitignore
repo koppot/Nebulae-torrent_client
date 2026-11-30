@@ -90,6 +90,8 @@ WebView2Loader.dll
 jrex/
 *.tar.xz
 *.sha256
+# Pin file read by the Windows verify gate (see scripts/windows/expected-values.json).
+!scripts/windows/jre-21013-files.sha256
 candidate-source.txt
 WINDOWS-SIGNING-STATUS.txt
 
