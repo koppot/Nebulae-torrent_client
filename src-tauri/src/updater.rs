@@ -292,6 +292,12 @@ pub async fn download_and_install_update_impl<R: tauri::Runtime>(
 
     #[cfg(not(windows))]
     {
+        #[cfg(target_os = "linux")]
+        if let Err(e) = ensure_linux_install_target(tauri::utils::platform::bundle_type()) {
+            warn!("{e}");
+            return Err(e);
+        }
+
         // On macOS / Linux AppImage, install() swaps/stages the application bundle or AppImage
         // on disk non-destructively while the current process keeps running until quit.
         if let Err(e) = update.install(&bytes) {
@@ -412,6 +418,21 @@ pub async fn download_and_install_update(
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn ensure_linux_install_target(
+    bundle: Option<tauri::utils::config::BundleType>,
+) -> Result<(), String> {
+    match bundle {
+        Some(tauri::utils::config::BundleType::Deb)
+        | Some(tauri::utils::config::BundleType::Rpm)
+        | Some(tauri::utils::config::BundleType::AppImage) => Ok(()),
+        _ => Err(
+            "Failed to install staged update: self-update installation requires a packaged AppImage or system bundle"
+                .to_string(),
+        ),
+    }
+}
+
 #[tauri::command]
 pub fn get_update_staged(app: tauri::AppHandle) -> Result<bool, String> {
     #[cfg(desktop)]
@@ -498,6 +519,17 @@ mod tests {
                 "PendingUpdateState must be empty initially"
             );
         }
+    }
+
+    #[test]
+    fn test_linux_install_target_guard_rejects_unbundled_and_accepts_packaged() {
+        use tauri::utils::config::BundleType;
+        let err =
+            ensure_linux_install_target(None).expect_err("unbundled ELF/test binary must refuse");
+        assert!(err.starts_with("Failed to install staged update"), "{err}");
+        assert!(ensure_linux_install_target(Some(BundleType::AppImage)).is_ok());
+        assert!(ensure_linux_install_target(Some(BundleType::Deb)).is_ok());
+        assert!(ensure_linux_install_target(Some(BundleType::Rpm)).is_ok());
     }
 
     #[cfg(desktop)]

@@ -25,14 +25,28 @@ GEO_DIR="$REPO_ROOT/src-tauri/resources/geo"
 if [ "${1:-}" = "--geo-dir" ] && [ -n "${2:-}" ]; then GEO_DIR="$2"; shift 2; fi
 [ "$#" -eq 0 ] || { echo "usage: fetch-geo-assets.sh [--geo-dir DIR]" >&2; exit 2; }
 
+resolve_python() {
+    local cand
+    for cand in "${PYTHON_BIN:-}" python3 python; do
+        [ -n "$cand" ] || continue
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" >/dev/null 2>&1; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    echo "REFUSED: python3/python >= 3 not found" >&2
+    exit 1
+}
+
+PYTHON_BIN="$(resolve_python)"
 LOCK="$SCRIPT_DIR/geo-assets.lock.json"
-REPO=$(python3 -c "import json;print(json.load(open('$LOCK'))['repo'])")
-COMMIT=$(python3 -c "import json;print(json.load(open('$LOCK'))['commit'])")
+REPO=$("$PYTHON_BIN" -c "import json,sys;print(json.load(open(sys.argv[1]))['repo'])" "$LOCK")
+COMMIT=$("$PYTHON_BIN" -c "import json,sys;print(json.load(open(sys.argv[1]))['commit'])" "$LOCK")
 mkdir -p "$GEO_DIR"
 
 stage_and_verify() {  # $1 = source dir containing geo/
     local src="$1"
-    python3 - "$src" "$GEO_DIR" "$LOCK" <<'EOF'
+    "$PYTHON_BIN" - "$src" "$GEO_DIR" "$LOCK" <<'EOF'
 import hashlib, json, os, shutil, sys
 src, geo_dir, lock_path = sys.argv[1], sys.argv[2], sys.argv[3]
 lock = json.load(open(lock_path))

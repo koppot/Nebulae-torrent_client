@@ -8,6 +8,7 @@ PowerShell twin's parseability.
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +19,47 @@ LOCK_PATH = REPO / "scripts" / "geo-assets.lock.json"
 FETCH_SH = REPO / "scripts" / "fetch-geo-assets.sh"
 CHECK_SH = REPO / "scripts" / "check-geo-assets.sh"
 FETCH_PS1 = REPO / "scripts" / "windows" / "fetch-geo-assets.ps1"
+
+
+def find_git_bash():
+    """Return Git for Windows usr/bin/bash.exe on Windows (never WSL System32\\bash.exe).
+
+    Uses usr\\bin\\bash.exe rather than Git\\bin\\bash.exe because Git\\bin\\bash.exe
+    prepends /mingw64/bin:/usr/bin ahead of caller-supplied PATH entries such as
+    mock bin directories.
+    """
+    if os.name != "nt":
+        bash = shutil.which("bash")
+        if not bash:
+            raise RuntimeError("bash not found on PATH")
+        return bash, None
+    roots = []
+    for env_var in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData"):
+        base = os.environ.get(env_var)
+        if base:
+            roots.append(Path(base) / "Git")
+    git_exe = shutil.which("git")
+    if git_exe:
+        roots.extend(Path(git_exe).resolve().parents)
+    for root in roots:
+        cand = root / "usr" / "bin" / "bash.exe"
+        if cand.is_file():
+            return str(cand), str(cand.parent)
+    which_bash = shutil.which("bash")
+    if which_bash:
+        norm = which_bash.lower()
+        if "\\system32\\bash.exe" not in norm and "\\windowsapps\\" not in norm:
+            parent = Path(which_bash).resolve().parent
+            return which_bash, (str(parent) if parent.name.lower() == "bin" else None)
+    raise RuntimeError("Git for Windows usr\\bin\\bash.exe not found; refusing WSL bash.exe")
+
+
+def run_bash(args, env=None):
+    bash, extra_bin = find_git_bash()
+    run_env = dict(os.environ if env is None else env)
+    if extra_bin:
+        run_env["PATH"] = f"{run_env.get('PATH', '')}{os.pathsep}{extra_bin}"
+    return subprocess.run([bash, *args], capture_output=True, text=True, env=run_env)
 
 RULES_PAGE_CONSTANTS = {
     "GeoLite2-ASN.mmdb": (8994581, "ab93d4ebe5287ab9a459bcd67f3d5b358e261666c16fd246543c8ba771a78bf4"),
@@ -52,14 +94,13 @@ class TestCheckGate(unittest.TestCase):
         return src.read_bytes()
 
     def run_gate(self, geo_dir):
-        return subprocess.run(["bash", str(CHECK_SH), "--dir", str(geo_dir)],
-                              capture_output=True, text=True)
+        return run_bash([str(CHECK_SH), "--dir", str(geo_dir)])
 
     def test_gate_runs_with_no_arguments(self):
         # build-entry-macos.sh and build-entry-linux.sh call the gate bare.
         # Under set -u a bare call must not die on an unbound $1 (exit code
         # still depends on whether the repo's geo dir is staged).
-        r = subprocess.run(["bash", str(CHECK_SH)], capture_output=True, text=True)
+        r = run_bash([str(CHECK_SH)])
         self.assertNotIn("unbound variable", r.stderr, r.stderr)
 
     def test_gate_accepts_correct_files(self):
@@ -107,7 +148,7 @@ class TestCheckGate(unittest.TestCase):
 
 class TestFetchRefusals(unittest.TestCase):
     def test_fetch_refuses_unknown_args(self):
-        r = subprocess.run(["bash", str(FETCH_SH), "--bogus"], capture_output=True, text=True)
+        r = run_bash([str(FETCH_SH), "--bogus"])
         self.assertNotEqual(r.returncode, 0)
 
     def test_fetch_refuses_wrong_commit_in_local_dir(self):
@@ -120,8 +161,7 @@ class TestFetchRefusals(unittest.TestCase):
             subprocess.run(["git", "-C", str(clone), "-c", "user.email=t@t",
                             "-c", "user.name=t", "commit", "-qm", "x"], check=True)
             env = dict(os.environ, NEBULAE_GEO_ASSETS_DIR=str(clone))
-            r = subprocess.run(["bash", str(FETCH_SH), "--geo-dir", str(Path(td) / "out")],
-                               capture_output=True, text=True, env=env)
+            r = run_bash([str(FETCH_SH), "--geo-dir", str(Path(td) / "out")], env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("pins", r.stderr)
 
@@ -197,12 +237,11 @@ class TestTokenNeverOnArgv(unittest.TestCase):
 
     def run_sh(self):
         env = dict(os.environ,
-                   PATH=f"{self.fakebin}:{os.environ['PATH']}",
+                   PATH=f"{self.fakebin}{os.pathsep}{os.environ['PATH']}",
                    GEO_ASSETS_TOKEN=self.TOKEN,
                    FAKE_GIT_LOG=str(self.log))
         env.pop("NEBULAE_GEO_ASSETS_DIR", None)
-        return subprocess.run(["bash", str(FETCH_SH), "--geo-dir", str(Path(self.tmp.name) / "out")],
-                              capture_output=True, text=True, env=env)
+        return run_bash([str(FETCH_SH), "--geo-dir", str(Path(self.tmp.name) / "out")], env=env)
 
     def run_ps1(self):
         pwsh = "/opt/homebrew/bin/pwsh"
