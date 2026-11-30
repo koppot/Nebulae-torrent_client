@@ -85,9 +85,9 @@
     "webview2-offline-x64": {
       "file": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
       "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/f699d81e-69ce-4b09-aa07-23ff2713045b/MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
-      "sha256": "1c401b327fbc7bb9731b4e350a2194f083cbc3ede46508d52e1cae6610a39bea",
-      "bytes": 214884560,
-      "version": "stand-alone installer served by https://go.microsoft.com/fwlink/p/?LinkId=2124701 on 2026-10-28 (file dated 2026-10-26)",
+      "sha256": "45769d66809a9652050f8a91ab5329881b65cc4123fe7c733841deefbef91bf6",
+      "bytes": 294302984,
+      "version": "stand-alone installer served by https://go.microsoft.com/fwlink/p/?LinkId=2124701 (the copy the v0.2.9 installer embedded; Authenticode Valid, signer Microsoft Corporation; re-pinned 2026-11-30, matches scripts/windows/expected-values.json)",
       "role": "installer: offline WebView2 runtime for machines without it; embedded in the NSIS installer",
       "license": "Microsoft Edge WebView2 Runtime licence terms",
       "checked_against": "Authenticode signature by Microsoft (verify on Windows with Get-AuthenticodeSignature); Microsoft rotates this GUID path, so an expired URL means a deliberate re-pin, not a silent update",
