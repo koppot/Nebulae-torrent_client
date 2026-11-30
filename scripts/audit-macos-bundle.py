@@ -120,6 +120,13 @@ def main() -> int:
         default=None,
         help="report images that need a newer macOS than this (for example 11.0); counted by --strict",
     )
+    ap.add_argument(
+        "--allow-minos",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="basename of an image exempted from --max-minos findings (repeatable, e.g. tailscale)",
+    )
     ap.add_argument("--json", dest="json_out", help="write the full result as JSON")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every image and every dependency")
     args = ap.parse_args()
@@ -149,6 +156,7 @@ def main() -> int:
 
     counts: "OrderedDict[str, int]" = OrderedDict((k, 0) for k in KINDS)
     string_hits: list[tuple[str, str]] = []
+    allow_minos = set(args.allow_minos)
 
     for img in images:
         loader_dir = os.path.dirname(img.path)
@@ -163,7 +171,12 @@ def main() -> int:
                 img.findings.append(("EXTERNAL", f"LC_RPATH {rp}"))
 
         min_os = img.info.get("min_os")
-        if args.max_minos and min_os and version_tuple(min_os) > version_tuple(args.max_minos):
+        if (
+            args.max_minos
+            and min_os
+            and version_tuple(min_os) > version_tuple(args.max_minos)
+            and os.path.basename(img.path) not in allow_minos
+        ):
             img.findings.append(("MINOS", f"needs macOS {min_os} (limit {args.max_minos})"))
 
         search: list[str] = []

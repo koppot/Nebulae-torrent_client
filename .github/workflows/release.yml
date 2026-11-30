@@ -282,6 +282,8 @@ jobs:
       # to the unmodified official VLC. Not run on Intel hardware: UNVERIFIED.
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           ./scripts/bundle-macos-vlc.sh "${{ matrix.target }}"
           ls src-tauri/resources/vlc
@@ -505,6 +507,8 @@ jobs:
       # Mach-O file in the app must then be x86_64 only.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi

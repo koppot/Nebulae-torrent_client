@@ -309,6 +309,8 @@ jobs:
 
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           ./scripts/bundle-macos-vlc.sh "${{ matrix.target }}"
           ls src-tauri/resources/vlc
@@ -434,6 +436,8 @@ jobs:
       # runs on the native Intel runner (macos-15-intel) and is blocking like arm64.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi

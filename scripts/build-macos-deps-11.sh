@@ -183,7 +183,8 @@ if ! have libfontconfig.1.dylib; then
     curl -fsSL -o "$WORK/fontconfig.tar.gz" "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/2.15.0/fontconfig-2.15.0.tar.gz"
     tar -xzf "$WORK/fontconfig.tar.gz" -C "$WORK"
     ( cd "$WORK/fontconfig-2.15.0" \
-      && meson setup build \
+      && PKG_CONFIG_PATH="$OUT_DIR/lib/pkgconfig" meson setup build \
+           --pkg-config-path="$OUT_DIR/lib/pkgconfig" \
            -Dc_args="$COMMON_CFLAGS" \
            -Dc_link_args="$COMMON_LDFLAGS -L$OUT_DIR/lib" \
            --prefix="$OUT_DIR" --libdir=lib \
