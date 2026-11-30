@@ -161,6 +161,8 @@ Nebulae includes an integrated, silent background updater designed around explic
 
 ## 2. macOS Apple Silicon Installation
 
+- **Minimum OS**: macOS 11 (Big Sur) or later for torrenting and playback; **macOS 13 (Ventura) or later** is required for embedded Tailscale (ADC Network).
+
 ### Confirming Apple Silicon
 
 1. Click the **Apple logo ()** in the top-left corner of your menu bar.
@@ -251,6 +253,8 @@ Press Enter. Nebulae will open immediately.
 ---
 
 ## 3. macOS Intel Installation (x86_64)
+
+- **Minimum OS**: macOS 11 (Big Sur) or later for torrenting and playback; **macOS 13 (Ventura) or later** is required for embedded Tailscale (ADC Network).
 
 ### Confirming an Intel Mac
 

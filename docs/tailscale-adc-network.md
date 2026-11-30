@@ -7,6 +7,7 @@
 node identity, the CLI socket, and nothing in system locations. An existing
 system Tailscale install is never touched, configured, or unconfigured; the
 CLI always passes `--socket <our socket>`.
+- **macOS minimum version**: the bundled `tailscale` / `tailscaled` binaries (1.104.1) target **macOS 13 (Ventura) or later**; the rest of the Nebulae macOS bundle targets macOS 11.0.
 
 ## Enrollment (one-time per machine)
 - Headscale endpoint (default, no Tailscale Inc. account):

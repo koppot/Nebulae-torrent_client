@@ -104,9 +104,7 @@ the profile directory on disk are never touched.
   app's exact flags, CLI status over the pipe reports `NeedsLogin`,
   private state file persists. Not yet exercised on consumer hardware or
   against a deployed Headscale.
-- **macOS**: no `PR_SET_PDEATHSIG`; a `kill -9` of the app can orphan the
-  daemon. The next launch re-adopts it (readiness check passes on the
-  existing socket); no duplicates are possible (single supervisor).
+- **macOS**: bundled `tailscale` / `tailscaled` binaries target **macOS 13 (Ventura) or later** (while the app bundle itself declares macOS 11.0); embedded Tailscale does not run on macOS 11–12. Also note macOS has no `PR_SET_PDEATHSIG`, so a `kill -9` of the app can orphan the daemon; the next launch re-adopts it (readiness check passes on the existing socket), and no duplicates are possible (single supervisor).
 - **Linux**: `PR_SET_PDEATHSIG` reaps the daemon if the app dies hard.
 - **All platforms**: userspace networking only — no TUN device, no
   system routes/DNS changes, system Tailscale untouched. Nebulae Core
