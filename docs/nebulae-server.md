@@ -2,7 +2,7 @@
 
 Nebulae Server is a complete headless deployment powered by Nebulae Core, Nebulae’s bundled torrent engine. The Docker image includes the required server components; no separate torrent-engine installation is needed. Control it from the Nebulae desktop app’s Server tab. Shorter summaries elsewhere (README, GitHub Wiki, release notes, website) link here.
 
-Current published image: **`ghcr.io/koppot/nebulae-server:0.2.8`** (also `:latest`), index digest `sha256:4ae899a02f5c6be283d91d7d717f7eee3feaa4c54322c8757b28b1e96009ab63`, platform **linux/amd64 only**.
+Current published image: **`ghcr.io/koppot/nebulae-server:0.2.9`** (also `:latest`), digest `sha256:daa80f0c515181fd45f682a3ffd7fb3fcff365cb441a2ee9dda188d477c95a97`, platform **linux/amd64 only**.
 
 > **"Activation"** means only turning on and filling in *Settings → Server* in the desktop app. There is no license, account or key to activate.
 
@@ -59,9 +59,9 @@ The desktop app is a remote control for the Server tab. It does not download or 
 
 | Reference | Use when |
 |---|---|
-| `ghcr.io/koppot/nebulae-server:0.2.8` | **Recommended.** Pinned release; changes only when you change the tag |
-| `ghcr.io/koppot/nebulae-server:latest` | You want the newest release on every pull (currently identical to 0.2.8) |
-| `ghcr.io/koppot/nebulae-server@sha256:4ae899a02f5c6be283d91d7d717f7eee3feaa4c54322c8757b28b1e96009ab63` | Immutable: byte-for-byte this build |
+| `ghcr.io/koppot/nebulae-server:0.2.9` | **Recommended.** Pinned release; changes only when you change the tag |
+| `ghcr.io/koppot/nebulae-server:latest` | You want the newest release on every pull (currently identical to 0.2.9) |
+| `ghcr.io/koppot/nebulae-server@sha256:daa80f0c515181fd45f682a3ffd7fb3fcff365cb441a2ee9dda188d477c95a97` | Immutable: byte-for-byte this build |
 
 The tag `:beta` is the **old rTorrent-based beta**. It uses different environment variables and layout; do not use it with this guide.
 
@@ -92,7 +92,7 @@ docker compose ps        # wait for "healthy" (about 20 s)
 | Variable | Default | Meaning |
 |---|---|---|
 | `NEBULAE_TOKEN` | **required** | Bearer token the desktop app presents |
-| `NEBULAE_TAG` | `0.2.8` | Image tag |
+| `NEBULAE_TAG` | `0.2.9` | Image tag |
 | `NEBULAE_IMAGE` | `ghcr.io/koppot/nebulae-server` | Image repository |
 | `NEBULAE_HOST_PORT` | `9174` | Host port for the API (container side is always 9174) |
 | `DOWNLOAD_DIR` | named volume `nebulae-downloads` | Host folder mounted at `/data/downloads` |
@@ -112,7 +112,7 @@ docker run -d --name nebulae-server --restart unless-stopped \
   -v nebulae-downloads:/data/downloads \
   -v nebulae-config:/data/config \
   -v nebulae-watch:/data/watch \
-  ghcr.io/koppot/nebulae-server:0.2.8
+  ghcr.io/koppot/nebulae-server:0.2.9
 ```
 
 The image itself defines no Docker health check; the Compose file adds one. With `docker run`, check health with the `curl` commands below.
@@ -145,7 +145,7 @@ curl -s -H "Authorization: Bearer $NEBULAE_TOKEN" http://localhost:9174/api/v1/s
 Expected JSON (`build_id` is the git commit the image was built from):
 
 ```json
-{"name":"nebulae-server","version":"0.2.8","engine":"transmission","active_torrents":0,"paused_torrents":0,"kill_switch_engaged":false,"bound_interface":null,"engine_version":"4.1.3 (838877323f)","build_id":"c4361e02d2d7a36c32f76586076276785c611870"}
+{"name":"nebulae-server","version":"0.2.9","engine":"transmission","active_torrents":0,"paused_torrents":0,"kill_switch_engaged":false,"bound_interface":null,"engine_version":"4.1.3 (838877323f)","build_id":"82cc86d3da81ba66046504ec64a13b76be44d1fd"}
 ```
 
 Harmless log lines: Transmission warns that its RPC "has no password" (it is loopback-only inside the container) and that `queue.json` does not exist on first start.
@@ -156,7 +156,7 @@ All platforms use the same image and the same commands. Behavior differs in how 
 
 ### Linux (native amd64)
 
-Use Compose or `docker run` as above. For host folders, set `DOWNLOAD_DIR` and make `PUID`/`PGID` match their owner (`id -u`, `id -g`). Allow `9174` (LAN only) and `51413` (TCP+UDP) through the host firewall. Not verified on a native Linux host in this pass; the image is a standard linux/amd64 Debian bookworm image.
+Use Compose or `docker run` as above. For host folders, set `DOWNLOAD_DIR` and make `PUID`/`PGID` match their owner (`id -u`, `id -g`). Allow `9174` (LAN only) and `51413` (TCP+UDP) through the host firewall. Basic Compose operation of the 0.2.9 image (valid config, healthy, status API) was verified on a native Ubuntu linux/amd64 host (Docker 29.1.3); host-folder ownership and firewall setup were not re-verified in this pass.
 
 ### Windows (Docker Desktop)
 
@@ -168,11 +168,11 @@ Same commands (verified on Docker Desktop with Compose). On Apple Silicon the im
 
 ### Unraid and other NAS
 
-The old Unraid template in the `koppot/nebulae-server` repository points at the retired `:beta` rTorrent image (variable `NEBULAE_SERVER_TOKEN`, port 6881, single `/data`). **Do not use it with 0.2.8.** On Unraid use *Docker → Add Container* manually (untested on Unraid hardware):
+The old Unraid template in the `koppot/nebulae-server` repository points at the retired `:beta` rTorrent image (variable `NEBULAE_SERVER_TOKEN`, port 6881, single `/data`). **Do not use it with 0.2.9.** On Unraid use *Docker → Add Container* manually (untested on Unraid hardware):
 
 | Field | Value |
 |---|---|
-| Repository | `ghcr.io/koppot/nebulae-server:0.2.8` |
+| Repository | `ghcr.io/koppot/nebulae-server:0.2.9` |
 | Network | bridge |
 | Variable | `NEBULAE_TOKEN` = your token (masked) |
 | Variables | `PUID=99`, `PGID=100` (Unraid's `nobody:users`) |
@@ -183,7 +183,7 @@ Synology, QNAP, TrueNAS and ARM NAS devices are not tested. A native ARM host wo
 
 ## 4. Connect the desktop app
 
-Works the same on Windows, macOS and Linux (release **v0.2.8** or newer).
+Works the same on Windows, macOS and Linux (release **v0.2.9** or newer).
 
 1. Open **Settings → Server**.
 2. Tick **Connect to a Nebulae Server (Transmission)** (the current UI label in the released application, connecting to the bundled Nebulae Core server).
@@ -193,7 +193,7 @@ Works the same on Windows, macOS and Linux (release **v0.2.8** or newer).
 
 Using it:
 
-- The banner above the Server tab shows *Connected · nebulae-server 0.2.8 · engine: transmission*, or the connection/authentication error, with a refresh button.
+- The banner above the Server tab shows *Connected · nebulae-server 0.2.9 · engine: transmission*, or the connection/authentication error, with a refresh button.
 - **Add Torrent** from the Server tab. Leave the destination blank for `/data/downloads`, or type a path inside the container. Magnet, URL and `.torrent` file all work.
 - Start/pause from the toolbar or row menu; progress updates live. Torrents survive container restarts and recreation as long as `/data/config` persists.
 - **Disconnect safely:** untick *Connect to a Nebulae Server* (or just quit the app). The Server tab disappears; the server **keeps downloading and seeding** on its own. The desktop app deletes server data only when you remove a torrent in the Server tab and choose to delete its data.
@@ -276,7 +276,7 @@ Source of truth: `server/` (bridge) and `server/docker/` (Dockerfile, entrypoint
 ```bash
 docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'
 docker compose ps
-docker image inspect ghcr.io/koppot/nebulae-server:0.2.8 --format '{{index .RepoDigests 0}}'
+docker image inspect ghcr.io/koppot/nebulae-server:0.2.9 --format '{{index .RepoDigests 0}}'
 docker compose logs --tail=200 | sed -E 's#(passkey=|announce/)[A-Za-z0-9]+#\1<redacted>#g'
 curl -s -H "Authorization: Bearer $NEBULAE_TOKEN" http://localhost:9174/api/v1/status
 ```
@@ -285,9 +285,9 @@ Never include the token, a `.env` file, a `.torrent` from a private tracker, or 
 
 ## 9. What was verified, and what was not
 
-**Verified** against the published image `sha256:4ae899a0…` (Docker Desktop 29.9.3 on macOS; Compose and `docker run`; linux/amd64 image under emulation): image platform and OCI labels; Compose file validity; container reaches *healthy*; no token or wrong token returns 401 and the correct token returns 200 with the JSON above; a missing `NEBULAE_TOKEN` makes the container exit with a clear message; torrent add with a server path, pause and resume through the API; the torrent, its paused state and the same `peer-id-suffix` preserved across `stop`, `down` and `up` (config on a host folder); host-folder ownership follows `PUID`/`PGID`; graceful stop completes in under a second; `:latest` resolves to the same digest as `:0.2.8`. Desktop labels and steps in section 4 were checked against the 0.2.8 source.
+**Verified for the 0.2.9 image** `sha256:daa80f0c…` (native Ubuntu linux/amd64 host, Docker 29.1.3, Compose v2.39.4, fresh throwaway named volumes and a random token): image platform and OCI labels (`version 0.2.9`, `revision 82cc86d3…`, engine `4.1.3` + identity patch); Compose file validity; container reaches *healthy*; no token or wrong token returns 401 and the correct token returns 200 with the JSON above; a missing `NEBULAE_TOKEN` makes the container exit with a clear message; an existing 0.2.8 config volume upgrades to 0.2.9 (stop → retag → up reaches healthy and `/api/v1/status` reports 0.2.9); `:latest` resolves to the same digest as `:0.2.9`. The torrent add/pause/resume lifecycle, persistence across `stop`/`down`/`up`, `PUID`/`PGID` ownership and sub-second graceful stop were verified in the 0.2.8 pass and are unchanged code paths (the 0.2.9 desktop diff touches only the auto-update feature and tests), but they were **not re-run against the 0.2.9 image**. Desktop labels and steps in section 4 are unchanged in 0.2.9 (the desktop diff for 0.2.9 touches only the auto-update feature and tests).
 
-**Not verified in this pass:** native Linux, Windows Docker Desktop, Unraid and other NAS hosts; native ARM; named-volume recreation (the local Docker disk was full, so persistence was verified with a host-folder config); an end-to-end desktop-to-container session with the released installers; ADC website one-click delivery and any specific private tracker against the published image; the reverse-proxy example. No Server-tab screenshots are included.
+**Not verified for 0.2.9:** the torrent lifecycle against the 0.2.9 image (see above); a real tracker and any specific private tracker; an end-to-end desktop-to-container session with the released 0.2.9 installers; Windows Docker Desktop, macOS Docker Desktop, Unraid and other NAS hosts; native ARM; ADC website one-click delivery; the reverse-proxy example. No Server-tab screenshots are included.
 
 ---
 
