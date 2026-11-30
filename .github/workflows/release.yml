@@ -81,6 +81,22 @@ jobs:
           Refer to the [Installation Guide](docs/installation.md) for platform-specific launch instructions.
           BODY
           sed -i "s/@TAG@/$TAG/g" release-body.md
+          # A re-run edits an existing release with this body, so name Windows only
+          # when that release already carries the Windows files. This workflow
+          # builds no Windows asset; they are attached by the manual process.
+          RELEASE_ASSETS="$(gh release view "$TAG" --repo koppot/Nebulae-torrent_client --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          # shellcheck disable=SC2016 # the backticks are literal Markdown
+          if printf '%s\n' "$RELEASE_ASSETS" | grep -qx 'Nebulae-Setup-x64.exe'; then
+            {
+              echo
+              echo "### Windows (x64)"
+              echo '- `Nebulae-Setup-x64.exe` (installer)'
+              if printf '%s\n' "$RELEASE_ASSETS" | grep -qx 'Nebulae-Windows-x64-portable.zip'; then
+                echo '- `Nebulae-Windows-x64-portable.zip` (portable)'
+              fi
+              echo '- Not code-signed: Windows SmartScreen warns on first run. Verify downloads against `SHA256SUMS.txt`.'
+            } >> release-body.md
+          fi
           PRERELEASE_FLAG="--prerelease=false --latest"
           if [[ "$TAG" == *"beta"* || "$TAG" == *"alpha"* || "$TAG" == *"rc"* ]]; then
             PRERELEASE_FLAG="--prerelease"
@@ -986,7 +1002,7 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
           mkdir -p dist-assets
-          find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.zip" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "nebulae-linux-x86_64" \) ! -name "*.sha256" -exec cp {} dist-assets/ \;
+          find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.zip" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" -o -name "nebulae-linux-x86_64" \) ! -name "*.sha256" -exec cp {} dist-assets/ \;
           cd dist-assets
           sha256sum * > ../SHA256SUMS.txt
           cd ..
@@ -1090,7 +1106,7 @@ jobs:
           repo_url = "https://github.com/koppot/Nebulae-torrent_client"
           logo = "https://asiandvdclub.org/images/logo.png"
 
-          # Name only platforms whose assets are in this run's downloaded artifacts.
+          # Name only platforms whose assets are in the artifacts downloaded for this run.
           present = {os.path.basename(p) for p in glob.glob("artifacts/**/*", recursive=True) if os.path.isfile(p)}
           platforms = [
               ("🐧 Linux (x86_64 - Ubuntu 22.04+ / Debian 12+)", "Linux", [("DEB Package", "Nebulae-Linux-x86_64.deb"), ("RPM Package", "Nebulae-Linux-x86_64.rpm"), ("AppImage", "Nebulae-Linux-x86_64.AppImage")]),
@@ -1107,10 +1123,11 @@ jobs:
           if not names:
               raise SystemExit("No platform assets are present in artifacts/; not announcing")
 
+          joined = ", ".join(names)
           embed = {
               "title": f"🚀 Nebulae {tag} Released!",
               "url": f"{repo_url}/releases/tag/{tag}",
-              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on {', '.join(names)}.",
+              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on {joined}.",
               "color": 15010068,
               "thumbnail": {"url": logo},
               "fields": fields + [
