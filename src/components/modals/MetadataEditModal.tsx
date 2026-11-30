@@ -115,10 +115,27 @@ export const MetadataEditModal: React.FC<Props> = ({
   };
 
   const handleConfirm = async () => {
-    if (!selected) return;
+    // ASI-38: a custom title can be saved alone, with no provider match, so
+    // an item with an empty or unmatchable title is still fixable. Save is
+    // disabled while the title is empty.
+    const titleOnly = query.trim();
+    if (!selected && !titleOnly) return;
     setIsConfirming(true);
     setError(null);
     try {
+      if (!selected) {
+        // Title-only save: the title is stored without provider attribution.
+        await invoke('save_media_metadata_and_poster', {
+          idOrHashOrPath: infoHash,
+          title: titleOnly,
+          provider: 'custom',
+          providerId: '',
+          posterUrl: null,
+        });
+        onConfirmed(titleOnly, 'custom', '', undefined);
+        return;
+      }
+
       const pid =
         selected.provider === 'tmdb'
           ? String(selected.data.tmdb_id)
@@ -333,6 +350,8 @@ export const MetadataEditModal: React.FC<Props> = ({
           <div className="text-[10px] text-[#737373]">
             {selected
               ? `Selected: ${resultTitle(selected)}${resultYear(selected) ? ` (${resultYear(selected)})` : ''}`
+              : query.trim()
+              ? 'No result selected — saving keeps the typed title without provider metadata'
               : 'No result selected'}
           </div>
           <div className="flex gap-2">
@@ -344,10 +363,10 @@ export const MetadataEditModal: React.FC<Props> = ({
             </button>
             <button
               onClick={handleConfirm}
-              disabled={!selected || isConfirming}
+              disabled={isConfirming || (!selected && !query.trim())}
               className="px-4 py-1.5 text-xs rounded bg-[#e50914] hover:bg-[#f40612] text-white font-semibold transition disabled:opacity-40"
             >
-              {isConfirming ? 'Applying…' : 'Replace Metadata'}
+              {isConfirming ? 'Applying…' : selected ? 'Replace Metadata' : 'Save Title'}
             </button>
           </div>
         </div>

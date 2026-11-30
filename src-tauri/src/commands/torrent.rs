@@ -1,6 +1,7 @@
 use crate::engine::{EngineStatus, SharedEngine};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::State;
 
@@ -841,6 +842,132 @@ pub async fn add_torrent_bytes(
     })
     .await
     .map_err(|e| format!("add_torrent_bytes task failed: {e}"))?
+}
+
+// ---------------------------------------------------------------------------
+// F-2 staged add (task order section 3): add the torrent PAUSED, apply the
+// user's name and file-selection choices from the Add Torrent dialog, then
+// start. Every engine operation used here already exists (torrent-rename-path
+// via rename_torrent/_file/_folder, files-wanted/unwanted via
+// set_files_priority, torrent-start via resume_torrent); this command only
+// sequences them so the content layout is correct before the first byte
+// moves. No new RPC method and no daemon-side change.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct StagedTorrentRename {
+    /// Full path inside the torrent whose NAME changes, relative to the save
+    /// destination and INCLUDING the torrent's root folder for multi-file
+    /// torrents (the same format Transmission's files[].name uses). The root
+    /// itself is renamed with root_name instead.
+    pub path: String,
+    /// The new NAME (not path) for that entry.
+    pub name: String,
+    /// True for folders (rename_torrent_folder), false for files
+    /// (rename_torrent_file by index).
+    pub is_folder: bool,
+    /// File index for file renames (matches the metainfo/RPC file order).
+    #[serde(default)]
+    pub file_index: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct StagedTorrentAdd {
+    pub source: String,
+    #[serde(default)]
+    pub download_dir: Option<String>,
+    #[serde(default)]
+    pub bytes: Option<Vec<u8>>,
+    /// Rename the torrent's root (its top-level name / folder).
+    #[serde(default)]
+    pub root_name: Option<String>,
+    /// File and folder renames, ordered deepest-first (children before their
+    /// parent folders) so each rename still finds the original path.
+    #[serde(default)]
+    pub renames: Vec<StagedTorrentRename>,
+    /// File indices the user excluded (everything else stays wanted).
+    #[serde(default)]
+    pub excluded_files: Vec<u32>,
+    /// Start the torrent after every staged edit applied successfully.
+    #[serde(default)]
+    pub start_after_apply: bool,
+}
+
+#[tauri::command]
+pub async fn add_torrent_staged(
+    staged: StagedTorrentAdd,
+    engine: State<'_, SharedEngine>,
+) -> Result<String, String> {
+    let engine = engine.inner().clone();
+    let download_dir = resolve_engine_download_dir(staged.download_dir)?;
+    tokio::task::spawn_blocking(move || {
+        // 1. Add PAUSED so nothing downloads before the content is correct.
+        let id = match staged.bytes {
+            Some(raw) if !raw.is_empty() => {
+                engine.add_torrent_from_bytes_paused(&raw, download_dir.as_deref())?
+            }
+            _ => engine.add_torrent_paused(&staged.source, download_dir.as_deref())?,
+        };
+
+        // 2. Apply the staged edits. File and folder renames must arrive
+        // deepest-first (the frontend orders them): each rename re-resolves
+        // the CURRENT path, so a child must be renamed before its parent
+        // folder changes. The root rename goes LAST because the folder paths
+        // sent by the frontend still carry the old root prefix.
+        let mut apply_errors: Vec<String> = Vec::new();
+        for r in &staged.renames {
+            let result = if r.is_folder {
+                engine.rename_torrent_folder(&id, &r.path, &r.name)
+            } else {
+                engine.rename_torrent_file(&id, r.file_index, &r.name)
+            };
+            if let Err(e) = result {
+                apply_errors.push(format!("rename '{}' to '{}': {}", r.path, r.name, e));
+            }
+        }
+        if !staged.excluded_files.is_empty() {
+            if let Err(e) = engine.set_files_priority(&id, &staged.excluded_files, 0) {
+                apply_errors.push(format!(
+                    "exclude {} file(s): {e}",
+                    staged.excluded_files.len()
+                ));
+            }
+        }
+        if let Some(root) = staged
+            .root_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if let Err(e) = engine.rename_torrent(&id, root) {
+                apply_errors.push(format!("rename root to '{root}': {e}"));
+            }
+        }
+
+        // 3. Start only if every staged edit applied. On any failure the
+        // torrent stays PAUSED (nothing downloads with the wrong layout);
+        // the user can fix it in the torrent's Files tab or remove it.
+        if apply_errors.is_empty() {
+            if staged.start_after_apply {
+                if let Err(e) = engine.resume_torrent(&id) {
+                    return Err(format!(
+                        "torrent '{id}' was added and prepared but could not be started: {e}"
+                    ));
+                }
+            }
+            Ok(id)
+        } else {
+            Err(format!(
+                "The torrent was added PAUSED, but {} staged change(s) failed: {}. \
+                 Nothing downloads until it is started; fix the names or selection in the \
+                 torrent's Files tab, or remove the torrent.",
+                apply_errors.len(),
+                apply_errors.join("; ")
+            ))
+        }
+    })
+    .await
+    .map_err(|e| format!("add_torrent_staged task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -1813,10 +1940,77 @@ pub async fn rename_torrent_folder(
     .map_err(|e| format!("rename_torrent_folder task failed: {e}"))?
 }
 
+/// The one running torrent-creation job. The job, not the dialog, owns the
+/// running state: the dialog asks this (`get_create_torrent_status`) when it is
+/// reopened, and Cancel reaches the hashing loop through `cancel_create_torrent`.
+#[derive(Default, Clone)]
+pub struct CreateTorrentJob(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+/// Clears the job slot when the command ends, however it ends (done, failed,
+/// cancelled, or the future dropped). It also raises the cancel flag: a
+/// blocking worker cannot be aborted, so when the command future is dropped
+/// while the worker still hashes, the worker must stop on its own instead of
+/// finishing a job nobody waits for.
+pub struct CreateTorrentJobGuard {
+    slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    flag: Arc<AtomicBool>,
+}
+
+impl Drop for CreateTorrentJobGuard {
+    fn drop(&mut self) {
+        self.flag.store(true, Ordering::Relaxed);
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+impl CreateTorrentJob {
+    pub fn start(&self) -> Result<(Arc<AtomicBool>, CreateTorrentJobGuard), String> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err("A torrent is already being created".to_string());
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        *slot = Some(flag.clone());
+        Ok((
+            flag.clone(),
+            CreateTorrentJobGuard {
+                slot: self.0.clone(),
+                flag,
+            },
+        ))
+    }
+
+    /// True when a job was running and has been asked to stop.
+    pub fn cancel(&self) -> bool {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+}
+
+#[tauri::command]
+pub fn cancel_create_torrent(job: State<'_, CreateTorrentJob>) -> bool {
+    job.cancel()
+}
+
+#[tauri::command]
+pub fn get_create_torrent_status(job: State<'_, CreateTorrentJob>) -> bool {
+    job.is_running()
+}
+
 #[tauri::command]
 pub async fn create_torrent_file(
     params: CreateTorrentParams,
     engine: State<'_, SharedEngine>,
+    job: State<'_, CreateTorrentJob>,
 ) -> Result<String, String> {
     let source_path_str = params.source_path.trim().to_string();
     if source_path_str.is_empty() {
@@ -1843,6 +2037,10 @@ pub async fn create_torrent_file(
         return Err("Please enter torrent tracker URL".to_string());
     }
 
+    // The job is registered before any slow step (the directory scan for the
+    // automatic piece size counts), so a reopened dialog or a Cancel sees it.
+    let (cancel, _job_guard) = job.start()?;
+
     let out_dir = if params.output_path.trim().is_empty() {
         dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."))
     } else {
@@ -1853,22 +2051,24 @@ pub async fn create_torrent_file(
     let source_clone = source.clone();
     let out_dir_clone = out_dir.clone();
     let trackers_for_build = trackers_clean.clone();
-
-    let piece_size_kib = if params.piece_size_kib == 0 {
-        let total_bytes: u64 = if source.is_file() {
-            std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0)
-        } else {
-            crate::engine::mock::scan_directory_files(&source)
-                .map(|files| files.iter().map(|f| f.size_bytes).sum())
-                .unwrap_or(0)
-        };
-        recommended_piece_size_bytes(total_bytes) / 1024
-    } else {
-        params.piece_size_kib
-    };
+    let cancel_for_build = cancel.clone();
 
     let target_file = tokio::task::spawn_blocking(move || {
-        crate::engine::metainfo::build_torrent_file(
+        let piece_size_kib = if params_clone.piece_size_kib == 0 {
+            let total_bytes: u64 = if source_clone.is_file() {
+                std::fs::metadata(&source_clone)
+                    .map(|m| m.len())
+                    .unwrap_or(0)
+            } else {
+                crate::engine::mock::scan_directory_files(&source_clone)
+                    .map(|files| files.iter().map(|f| f.size_bytes).sum())
+                    .unwrap_or(0)
+            };
+            recommended_piece_size_bytes(total_bytes) / 1024
+        } else {
+            params_clone.piece_size_kib
+        };
+        crate::engine::metainfo::build_torrent_file_cancellable(
             &source_clone,
             &out_dir_clone,
             piece_size_kib,
@@ -1876,6 +2076,7 @@ pub async fn create_torrent_file(
             true, // private: 1 stays mandatory for created torrents per private-tracker security constraint
             &params_clone.comment,
             &torrent_creator_identity(),
+            &|| cancel_for_build.load(Ordering::Relaxed),
         )
     })
     .await
@@ -1883,7 +2084,9 @@ pub async fn create_torrent_file(
 
     let target_file_str = target_file.to_string_lossy().to_string();
 
-    if params.start_seeding {
+    // A cancel that came after the final check cannot undo the finished file,
+    // but a cancelled job must not go on to add the torrent to the engine.
+    if params.start_seeding && !cancel.load(Ordering::Relaxed) {
         let parent = source.parent().map(|p| p.to_string_lossy().to_string());
         let _ = engine.add_torrent(&target_file_str, parent.as_deref());
     }
@@ -2436,6 +2639,39 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn create_job_is_single_cancellable_and_cleared_on_every_exit() {
+        let job = CreateTorrentJob::default();
+        assert!(!job.is_running());
+        assert!(!job.cancel(), "nothing to cancel when idle");
+
+        let (flag, guard) = job.start().unwrap();
+        let worker_view = flag.clone();
+        assert!(
+            job.is_running(),
+            "a reopened dialog must see the job running"
+        );
+        assert!(job.start().is_err(), "second job is refused while one runs");
+        assert!(!flag.load(Ordering::Relaxed));
+        assert!(job.cancel());
+        assert!(
+            flag.load(Ordering::Relaxed),
+            "cancel reaches the hashing loop's flag"
+        );
+
+        drop(guard); // done, failed, cancelled or future dropped
+        assert!(!job.is_running());
+        assert!(
+            worker_view.load(Ordering::Relaxed),
+            "a worker that outlives a dropped command future is told to stop"
+        );
+        let (flag2, _g) = job.start().unwrap();
+        assert!(
+            !flag2.load(Ordering::Relaxed),
+            "a new job starts un-cancelled"
+        );
+    }
+
     use super::*;
     use std::fs;
 

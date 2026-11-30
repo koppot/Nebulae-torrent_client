@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify-delivered-package.sh [DMG_PATH] [UPDATER_TAR_PATH]
+# scripts/verify-delivered-package.sh DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON
 #
 # Post-delivery verification gate enforcing:
 # 1. Mounts candidate DMG read-only.
@@ -9,15 +9,36 @@
 # 5. Verifies mounted volume has .VolumeIcon.icns and kHasCustomIcon bit (GetFileInfo -aC).
 # 6. Verifies outer DMG file has com.apple.FinderInfo, com.apple.ResourceFork, and kHasCustomIcon bit.
 # 7. Verifies detached updater signature on updater/Nebulae.app.tar.gz via verify-payload-signature.
-# 8. Fails delivery task immediately (exit 1) if any check fails.
+# 8. Runs scripts/verify-release-provenance.py on the app's Nebulae binaries and
+#    the updater tarball (embedded <APPROVED_SHA>-clean build ID, build record).
+# 9. Fails delivery task immediately (exit 1) if any check fails.
+#
+# The paths, SHA and record are required: a default path would let a stale
+# package pass as the delivered one.
+#
+# Candidate mode: scripts/verify-delivered-package.sh --candidate DMG UPDATER_TAR SHA RECORD
+# is for NOT-A-RELEASE-ASSET candidate builds, which carry no production-key updater
+# signature. It skips step 7 (the production-key signature check), requires the build
+# record to carry the NOT-A-RELEASE-ASSET marker, and tolerates a missing updater
+# tarball. Everything else (DMG, codesign, embedded <SHA>-clean IDs) still runs. A
+# candidate pass never qualifies a package for publishing: release mode (no flag) is the
+# only mode that does, and verify-release-provenance.py refuses candidate records there.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-DMG_PATH="${1:-/Users/dev/.download/Nebulae-0.2.5-macOS-arm64.dmg}"
-UPDATER_PATH="${2:-/Users/dev/.download/updater/Nebulae.app.tar.gz}"
+CANDIDATE=0
+if [[ "${1:-}" == "--candidate" ]]; then
+    CANDIDATE=1
+    shift
+fi
+
+DMG_PATH="${1:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
+UPDATER_PATH="${2:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
+APPROVED_SHA="${3:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
+BUILD_RECORD="${4:?usage: $0 DMG_PATH UPDATER_TAR_PATH APPROVED_SHA BUILD_RECORD_JSON}"
 DMG_PATH="$(cd "$(dirname "$DMG_PATH")" && pwd)/$(basename "$DMG_PATH")"
 if [[ -f "$UPDATER_PATH" ]]; then
     UPDATER_PATH="$(cd "$(dirname "$UPDATER_PATH")" && pwd)/$(basename "$UPDATER_PATH")"
@@ -37,7 +58,11 @@ log() {
     printf "=== %s ===\n" "$*"
 }
 
-log "Running Post-Delivery Verification Gate on Candidate Packages"
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    log "CANDIDATE CHECK (NOT-A-RELEASE-ASSET): production-key updater signature check is skipped; not a release gate"
+else
+    log "Running Post-Delivery Verification Gate on Candidate Packages"
+fi
 
 # -----------------------------------------------------------------------------
 # Check 1: Outer DMG File Existence and Finder Custom Icon Attributes
@@ -126,6 +151,25 @@ TS_BIN="$APP_DIR/Contents/Resources/resources/engine/tailscale/tailscaled"
 codesign --verify --verbose=2 "$TS_BIN" || fail "codesign verification failed on tailscaled"
 pass "tailscaled nested code signature verified"
 
+# Provenance: every Nebulae binary in the app and in the updater tarball must embed
+# exactly <APPROVED_SHA>-clean, and the build record must satisfy rules (b)-(d).
+PROV_BINS=()
+while IFS= read -r -d '' f; do PROV_BINS+=("$f"); done < <(find "$APP_DIR/Contents/MacOS" -maxdepth 1 -type f -print0)
+[[ "${#PROV_BINS[@]}" -gt 0 ]] || fail "No executables found in $APP_DIR/Contents/MacOS to check"
+PROV_ARGS=()
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    PROV_ARGS=(--candidate)
+    if [[ -f "$UPDATER_PATH" ]]; then PROV_BINS+=("$UPDATER_PATH"); fi
+    python3 "$SCRIPT_DIR/verify-release-provenance.py" "${PROV_ARGS[@]}" --sha "$APPROVED_SHA" --record "$BUILD_RECORD" \
+        "${PROV_BINS[@]}" || fail "Candidate provenance check failed for $APPROVED_SHA"
+    pass "Candidate provenance check passed for $APPROVED_SHA (NOT-A-RELEASE-ASSET)"
+else
+    [[ -f "$UPDATER_PATH" ]] || fail "Updater payload not found at $UPDATER_PATH"
+    python3 "$SCRIPT_DIR/verify-release-provenance.py" --sha "$APPROVED_SHA" --record "$BUILD_RECORD" \
+        "${PROV_BINS[@]}" "$UPDATER_PATH" || fail "Release provenance gate failed for $APPROVED_SHA"
+    pass "Release provenance gate passed for $APPROVED_SHA"
+fi
+
 # Unmount cleanly
 hdiutil detach "$MNT_DIR" -force >/dev/null 2>&1 || diskutil eject "$MNT_DIR" >/dev/null 2>&1 || true
 DETACH_NEEDED=0
@@ -136,7 +180,9 @@ pass "DMG unmounted cleanly"
 # Check 4: Verify Detached Updater Tarball and Minisign Signature
 # -----------------------------------------------------------------------------
 log "5. Verifying Detached Updater Tarball & Minisign Signature"
-if [[ -f "$UPDATER_PATH" ]]; then
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    printf "⚠️  CANDIDATE CHECK: skipping production-key updater signature verification (NOT-A-RELEASE-ASSET)\n"
+elif [[ -f "$UPDATER_PATH" ]]; then
     [[ -s "$UPDATER_PATH" ]] || fail "Updater payload is empty: $UPDATER_PATH"
     [[ -f "$UPDATER_SIG_PATH" ]] || fail "Missing detached signature for updater: $UPDATER_SIG_PATH"
 
@@ -148,5 +194,9 @@ else
 fi
 
 printf "\n============================================================\n"
-printf "🎉 ALL POST-DELIVERY VERIFICATION GATE CHECKS PASSED (100%%)!\n"
+if [[ "$CANDIDATE" -eq 1 ]]; then
+    printf "🧪 CANDIDATE CHECKS PASSED (NOT-A-RELEASE-ASSET: this is not a release gate)\n"
+else
+    printf "🎉 ALL POST-DELIVERY VERIFICATION GATE CHECKS PASSED (100%%)!\n"
+fi
 printf "============================================================\n"

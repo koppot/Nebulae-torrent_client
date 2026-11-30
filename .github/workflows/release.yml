@@ -10,6 +10,22 @@ on:
         description: 'Release Tag (e.g. v0.9.0)'
         required: false
         default: 'v0.9.0'
+      approved_sha:
+        description: 'Approved full 40-character commit SHA. Must be the commit this run builds; every asset must embed <SHA>-clean.'
+        required: true
+        type: string
+      build_record:
+        description: 'Build record JSON for that SHA: sha, fresh_clone true, git_status_before and git_status_after empty, gates (baseline_comparison and package_manifest included) all passed, no waivers, every UNVERIFIED item confirmed in writing. For macOS Intel assets, a build entry with arch x86_64 and runtime_tested headless-smoke-only (top-level arch/runtime_tested, or a builds list with one entry per build); the gate refuses an Intel asset without it.'
+        required: true
+        type: string
+
+# Provenance gate (scripts/verify-release-provenance.py). Every step that creates
+# or edits a release, uploads a release asset or publishes latest.json runs the
+# gate first and fails closed. The inputs reach the script through the
+# environment only, never through shell text.
+env:
+  APPROVED_SHA: ${{ github.event.inputs.approved_sha }}
+  BUILD_RECORD_JSON: ${{ github.event.inputs.build_record }}
 
 jobs:
   # Create the release FIRST with exactly one canonical body. The per-platform
@@ -21,6 +37,13 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository (for the provenance gate)
+        uses: actions/checkout@v4
+
+      - name: Provenance gate - approved SHA, checked-out HEAD and build record
+        run: |
+          python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --record-only --require-head
+
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -29,7 +52,7 @@ jobs:
           cat > release-body.md <<'BODY'
           ## Nebulae — Torrent Client by Asian DVD Club (@TAG@)
 
-          Native cross-platform torrent client for reliable, high-scale seeding on Windows, macOS, and Linux.
+          Native torrent client for reliable, high-scale seeding on macOS and Linux.
 
           ### Shipped Packages & Executables
           - **Linux x86_64 (Ubuntu 22.04+ / Debian 12+ era, glibc >= 2.35)**:
@@ -37,8 +60,6 @@ jobs:
             - RPM Package: `Nebulae-Linux-x86_64.rpm` (`.rpm`)
             - Portable AppImage: `Nebulae-Linux-x86_64.AppImage` (`.AppImage`)
             - Standalone Binary: `nebulae-linux-x86_64`
-          - **Windows x64 Installer**: `Nebulae-Setup-x64.exe`
-          - **Windows x64 Executable**: `nebulae.exe`
           - **macOS Apple Silicon (M1/M2/M3/M4/M5)**:
             - `Nebulae-macOS-arm64.dmg` (disk image, Nebulae icon embedded in the volume)
             - `Nebulae-macOS-arm64.dmg-app.zip` (direct application bundle)
@@ -47,14 +68,12 @@ jobs:
             - `Nebulae-macOS-x64.dmg` (disk image, Nebulae icon embedded in the volume)
             - `Nebulae-macOS-x64.dmg-app.zip` (direct application bundle)
             - `Nebulae-macOS-x64.dmg-app.tar.gz` (silent auto-update payload)
+            - macOS Intel (x86_64): runtime UNVERIFIED on Intel. This build was build-verified and headless-smoke-checked only and has not been run on Intel hardware.
 
           ### Embedded Optical Disc Cinema Engine
           - Embedded VLC player with native DVD, Blu-ray, and 4K UHD interactive menu playback.
           - Zero third-party player dependencies required on a clean OS; Nebulae uses only its bundled engine.
           - Commercial encrypted discs (AACS/BD+) require prior decryption; raw image dumps and unprotected disc structures are fully supported.
-
-          ### Windows code signing status
-          Windows artifacts (`Nebulae-Setup-x64.exe`, `nebulae.exe`) in this release are **unsigned builds**: the SignPath Foundation application was declined (insufficient project history) and no other signing provider is configured. SmartScreen will warn on first run — see the [installation guide](docs/installation.md). Per-release status: `WINDOWS-SIGNING-STATUS.txt`; verify downloads against `SHA256SUMS.txt`.
 
           ### Verification
           All packages are cataloged in `SHA256SUMS.txt` with individual `.sha256` checksums.
@@ -66,8 +85,12 @@ jobs:
           if [[ "$TAG" == *"beta"* || "$TAG" == *"alpha"* || "$TAG" == *"rc"* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "$TAG" --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG || \
-          gh release edit "$TAG" --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG
+          # The release is a DRAFT and stays one: this workflow builds no Windows
+          # asset and uploads no final latest.json. The owner publishes it by hand
+          # after the provenance-gated manual process has added the Windows assets
+          # and the final latest.json (scripts/generate-updater-manifest.py).
+          gh release create "$TAG" --draft --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG || \
+          gh release edit "$TAG" --draft --repo koppot/Nebulae-torrent_client --title "Nebulae $TAG" --notes-file release-body.md $PRERELEASE_FLAG
 
   build-release:
     needs: create-release
@@ -81,12 +104,12 @@ jobs:
       # set the repository variable WINDOWS_SIGN_PROVIDER plus that provider's
       # credentials; SignPath's are listed in docs/signpath-ci-integration.md.
       WINDOWS_SIGN_PROVIDER: ${{ vars.WINDOWS_SIGN_PROVIDER }}
-      # Tauri updater signing: tauri.conf.json enables createUpdaterArtifacts,
-      # so tauri build refuses to bundle unless the minisign private key is
-      # present in the environment. Both values are repository secrets.
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # Production signing secrets (TAURI_SIGNING_PRIVATE_KEY, its password and
+      # SIGNPATH_API_TOKEN) are deliberately NOT set here. Each is set in the env
+      # of only the step that needs it, so no other step or third-party action
+      # in this job can read them. tauri.conf.json enables createUpdaterArtifacts,
+      # so every step that runs "tauri build" or "tauri signer sign" carries the
+      # minisign key itself.
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
@@ -102,14 +125,23 @@ jobs:
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             artifact_name: 'Nebulae-macOS-arm64.dmg'
-          - platform: 'macos-latest'
+          - platform: 'macos-15-intel'
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             artifact_name: 'Nebulae-macOS-x64.dmg'
-          - platform: 'windows-latest'
-            target: 'x86_64-pc-windows-msvc'
-            args: ''
-            artifact_name: 'Nebulae-Setup-x64.exe'
+          # Windows is DISABLED in this workflow (see notes in Notion section 48B).
+          # The windows-gnu build from the Supermicro kit is the Windows release
+          # truth. The MSVC build below was the defective one, so this workflow
+          # must not build or upload Windows assets. Windows assets are attached
+          # only by the manual process, through the provenance gate
+          # (scripts/verify-release-provenance.py). GitHub does not allow the
+          # matrix context in a job-level "if", so the leg is taken out of the
+          # matrix; the Windows steps below stay in place, inert, for the day the
+          # owner re-enables a Windows leg:
+          #   - platform: 'windows-latest'
+          #     target: 'x86_64-pc-windows-msvc'
+          #     args: ''
+          #     artifact_name: 'Nebulae-Setup-x64.exe'
 
     runs-on: ${{ matrix.platform }}
 
@@ -209,7 +241,16 @@ jobs:
             libudfread fontconfig freetype
 
       - name: Bundle transmission-daemon engine (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ./scripts/bundle-macos-transmission.sh
+
+      # Intel: the daemon is built on the native x86_64 runner and must be
+      # x86_64 (the script refuses any other host and checks the binary).
+      - name: Bundle transmission-daemon engine (macOS Intel, x86_64-apple-darwin)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          NEBULAE_TARGET_ARCH: x86_64
         run: |
           ./scripts/bundle-macos-transmission.sh
 
@@ -217,10 +258,12 @@ jobs:
       # (engine.rs prefers <bundle>/Contents/Resources/resources/vlc/lib)
       # so no system VLC install is required on macOS either.
       # arm64: official VLC 3.0.23 (SHA-256 pinned) + libbluray 1.5.0 with its
-      # BD-J jars + the four patches in patches/vlc-3.0.23, including
+      # BD-J jars + the five patches in patches/vlc-3.0.23, including
       # bluray-playlist-id.patch, built, relocated and verified by
       # scripts/bundle-macos-vlc.sh. A patch that does not apply fails the job.
-      # x86_64: the unmodified official Intel VLC (see the script header).
+      # x86_64: the same patched runtime, built on the native Intel runner
+      # (macos-15-intel); the script refuses any other host and never falls back
+      # to the unmodified official VLC. Not run on Intel hardware: UNVERIFIED.
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -255,6 +298,11 @@ jobs:
           chmod -R u+rwX,go+rX src-tauri/resources/jre || true
           test -e src-tauri/resources/jre/bin/java || { echo "JRE staging failed"; find jrex | head -20; exit 1; }
           ls src-tauri/resources/jre/bin | head -3
+          # The archive in the repo root would otherwise be scooped into the
+          # workflow artifact by the *.tar.gz* / *.zip globs and make the
+          # aggregate provenance gate fail ("no Nebulae binary found inside")
+          # — run 46318641255. Delete it once staging is verified.
+          rm -f "jre.$EXT"
 
       # --- Tailscale Engine Bundling ----------------------------------------
       - name: Setup Go (macOS builds tailscale from source tag)
@@ -275,44 +323,76 @@ jobs:
       # immune (no linuxdeploy), so they build WITH the player as regular
       # resources; the AppImage is built without them and the player is
       # injected into its squashfs payload afterwards (runtime preserved).
+      # GeoIP databases for the Linux packages; the lock file pins their hashes.
+      # The deb/rpm/AppImage stage src-tauri/resources/geo as regular resources,
+      # so they must be fetched before the Linux build steps.
+      - name: Fetch and verify locked GeoIP databases (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository. Add it (read-only access to koppot/nebulae-build-assets) or set NEBULAE_GEO_ASSETS_DIR." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles deb,rpm
 
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          # Stage OUTSIDE target/: rust-cache restores target/ between runs and
-          # strips the non-cargo blobs, which would nest the move and break
-          # the injection probe (squashfs nesting incident, engine parallel).
-          # The player is libVLC (bundled) - engine, VLC and JRE are staged
-          # OUT of resources/ because linuxdeploy fails scanning their trees;
-          # they are injected into the squashfs afterwards.
-          rm -rf src-tauri/transmission-staging-appimage
+          # Stage OUTSIDE the checkout (mirrors candidate-build.yml): staging
+          # inside the repo dirtied the worktree (deleting the tracked
+          # engine/.gitkeep; untracked non-ignored *-staging-appimage dirs),
+          # so build.rs stamped -dirty and the provenance gate refused every
+          # Linux asset in run 46313071883. Also outside target/: rust-cache
+          # restores target/ between runs and strips the non-cargo blobs,
+          # which would nest the move and break the injection probe (squashfs
+          # nesting incident, engine parallel). The player is libVLC
+          # (bundled) - engine, VLC and JRE are staged OUT of resources/
+          # because linuxdeploy fails scanning their trees; they are injected
+          # into the squashfs afterwards.
+          STAGE="${{ runner.temp }}/appimage-staging"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
           if [ -d src-tauri/resources/engine ]; then
-            mv src-tauri/resources/engine src-tauri/transmission-staging-appimage
+            mv src-tauri/resources/engine "$STAGE/transmission-staging"
+            git restore -- src-tauri/resources/engine/.gitkeep
           fi
-          rm -rf src-tauri/vlc-staging-appimage src-tauri/jre-staging-appimage
-          mv src-tauri/resources/vlc src-tauri/vlc-staging-appimage
-          mv src-tauri/resources/jre src-tauri/jre-staging-appimage
+          mv src-tauri/resources/vlc "$STAGE/vlc-staging"
+          mv src-tauri/resources/jre "$STAGE/jre-staging"
           pnpm tauri build --bundles appimage
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
         if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # The player is libVLC (user's VLC) - only the transmission
-          # engine is injected into the AppImage squashfs.
+          # engine is injected into the AppImage squashfs. The staged trees
+          # live under runner.temp (outside the checkout), not in the repo.
+          STAGE="${{ runner.temp }}/appimage-staging"
           APPIMAGE_PATH="$(find src-tauri/target -name '*.AppImage' -type f | head -n 1)"
           OFFSET="$("$APPIMAGE_PATH" --appimage-offset)"
           dd if="$APPIMAGE_PATH" of=/tmp/appimage-runtime bs="$OFFSET" count=1 status=none
           "$APPIMAGE_PATH" --appimage-extract > /dev/null
           mkdir -p squashfs-root/usr/share/nebulae/resources/engine
           rm -rf squashfs-root/usr/share/nebulae/resources/engine
-          cp -a src-tauri/transmission-staging-appimage/. squashfs-root/usr/share/nebulae/resources/engine/
+          cp -a "$STAGE/transmission-staging/." squashfs-root/usr/share/nebulae/resources/engine/
           # Same treatment for the bundled VLC runtime and JRE.
           rm -rf squashfs-root/usr/share/nebulae/resources/vlc squashfs-root/usr/share/nebulae/resources/jre
-          cp -a src-tauri/vlc-staging-appimage squashfs-root/usr/share/nebulae/resources/vlc
-          cp -a src-tauri/jre-staging-appimage squashfs-root/usr/share/nebulae/resources/jre
+          cp -a "$STAGE/vlc-staging" squashfs-root/usr/share/nebulae/resources/vlc
+          cp -a "$STAGE/jre-staging" squashfs-root/usr/share/nebulae/resources/jre
           # Verify engine daemon is present
           if [ ! -f squashfs-root/usr/share/nebulae/resources/engine/transmission/transmission-daemon ]; then
             echo "ERROR: transmission-daemon missing from AppImage engine staging"
@@ -355,6 +435,20 @@ jobs:
             Copy-Item -Destination src-tauri/resources/vlc -Recurse -Force
           Get-ChildItem src-tauri/resources/vlc | Select-Object -First 10
 
+      # GeoIP databases for EVERY macOS leg (arm64 and Intel); the lock file
+      # pins their hashes. The verify gate requires geo in every package
+      # (rules page 2026-11-27), so the arm64 leg needs them too.
+      - name: Fetch and verify locked GeoIP databases (macOS)
+        if: runner.os == 'macOS'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       # The "resources/**/*" glob in tauri.conf.json copies hidden files too, so a
       # .DS_Store left by Finder in src-tauri/resources would end up inside the
       # signed app. Remove them before the build; the verification step after it
@@ -365,6 +459,9 @@ jobs:
 
       - name: Build Tauri Application
         if: runner.os != 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build ${{ matrix.args }}
 
       # Dependency audit of every Mach-O image in the built app, a signature
@@ -372,16 +469,28 @@ jobs:
       # Transmission files with what the staging scripts recorded. No signing
       # identity is configured here, so tauri build leaves the bundle itself
       # unsealed; the script reports that as a note, it is not a failure. The
-      # x86_64 leg runs on an arm64 runner and bundles helpers built for the
-      # runner, so its findings are reported but do not stop the release (see
-      # scripts/bundle-macos-vlc.sh).
+      # x86_64 leg runs on the native Intel runner (macos-15-intel). This step is BLOCKING for both
+      # legs. For the x86_64 leg it passes --expect-arch x86_64, and every
+      # Mach-O file in the app must then be x86_64 only.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
-        continue-on-error: ${{ matrix.target != 'aarch64-apple-darwin' }}
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
-          ./scripts/verify-macos-app.sh "$APP_DIR"
+          ARCH_ARGS=()
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_ARGS=(--expect-arch x86_64)
+          fi
+          ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
+
+      # The only runtime evidence the Intel build gets (the owner does not test on
+      # Intel hardware): it never launches the app. Blocking.
+      - name: Headless smoke check (macOS Intel, no app launch)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/macos/smoke-headless.sh "$APP_DIR" --arch x86_64
 
       # --- Windows code signing (provider-neutral gate) --------------------------
       # WINDOWS_SIGN_PROVIDER selects the provider. Unset/'none'/'unsigned' skips
@@ -395,6 +504,8 @@ jobs:
       - name: Detect signing provider configuration
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
         run: |
           $provider = "$env:WINDOWS_SIGN_PROVIDER".Trim().ToLowerInvariant()
           if ([string]::IsNullOrWhiteSpace($provider) -or $provider -in @('none', 'unsigned')) {
@@ -450,6 +561,9 @@ jobs:
       - name: Re-bundle NSIS installer around the signed executable
         if: runner.os == 'Windows' && env.WINDOWS_SIGNING_ENABLED == 'true'
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles nsis
 
       - name: Guard - signed executable must be unchanged after bundling
@@ -567,7 +681,8 @@ jobs:
               UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_SIG")
             fi
 
-            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber || true
+            python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
           fi
 
       - name: Prepare and upload named artifact (Windows)
@@ -575,6 +690,8 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $tag = if ("${{ github.event.inputs.tag_name }}") { "${{ github.event.inputs.tag_name }}" } else { "${{ github.ref_name }}" }
 
@@ -600,6 +717,12 @@ jobs:
               "These are beta builds: SmartScreen will warn on first run. Verify downloads against SHA256SUMS.txt."
             ) | Out-File -FilePath 'WINDOWS-SIGNING-STATUS.txt' -Encoding utf8
           }
+
+          # Provenance gate: nothing below uploads until the final installer and binary
+          # both embed <approved SHA>-clean.
+          $gateAssets = @('Nebulae-Setup-x64.exe', 'nebulae.exe') | Where-Object { Test-Path $_ }
+          python scripts/verify-release-provenance.py --sha $env:APPROVED_SHA --record-env BUILD_RECORD_JSON --require-head @gateAssets
+          if ($LASTEXITCODE -ne 0) { throw "Provenance gate FAILED - nothing is uploaded." }
 
           # SHA-256 checksums are always generated from the FINAL (signed when enabled) files.
           foreach ($name in @('Nebulae-Setup-x64.exe', 'nebulae.exe')) {
@@ -743,7 +866,8 @@ jobs:
 
           if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then
             echo "Uploading Linux release artifacts to $TAG: ${UPLOAD_FILES[*]}"
-            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber || true
+            python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
           fi
 
       - name: Upload workflow artifact
@@ -760,6 +884,8 @@ jobs:
             *.rpm
             *.AppImage*
             *.tar.gz*
+            !jre.tar.gz
+            !jre.zip
             *.sig
           if-no-files-found: warn
 
@@ -847,6 +973,13 @@ jobs:
         with:
           path: artifacts
 
+      - name: Provenance gate - every downloaded asset, before SHA256SUMS.txt and latest.json
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full squashfs-tools
+          mapfile -d '' ASSETS < <(find artifacts -type f -print0)
+          python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${ASSETS[@]}"
+
       - name: Generate unified SHA256SUMS and attach to release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -858,9 +991,12 @@ jobs:
           sha256sum * > ../SHA256SUMS.txt
           cd ..
           cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --clobber || true
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
 
-      - name: Generate latest.json updater manifest and attach to release
+      # Windows is not built here, so this manifest has no windows-x86_64 entry and
+      # is attached as latest-no-windows.json, never as latest.json. The final
+      # latest.json comes from the manual provenance-gated process.
+      - name: Generate latest-no-windows.json updater manifest and attach to the draft release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
@@ -919,19 +1055,19 @@ jobs:
                   "url": f"{base_url}/Nebulae-Setup-x64.exe"
               }
 
-          # Guard: Ensure manifest is complete and does not publish partial platforms
-          required_platforms = ["darwin-aarch64", "windows-x86_64"]
+          # Guard: every platform this workflow builds must be present.
+          required_platforms = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64"]
           missing = [p for p in required_platforms if p not in manifest["platforms"]]
           if missing:
-              raise SystemExit(f"FATAL: Incomplete updater manifest! Missing required platforms: {missing}. Refusing to publish incomplete latest.json.")
+              raise SystemExit(f"FATAL: Incomplete updater manifest! Missing required platforms: {missing}. Refusing to attach it.")
 
-          with open("latest.json", "w", encoding="utf-8") as f:
+          with open("latest-no-windows.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
 
-          print("Generated latest.json:")
+          print("Generated latest-no-windows.json:")
           print(json.dumps(manifest, indent=2))
           '
-          gh release upload "$TAG" latest.json --clobber || true
+          gh release upload "$TAG" latest-no-windows.json --clobber
 
       - name: Broadcast release announcement on Discord
         env:
@@ -942,7 +1078,7 @@ jobs:
           ANNOUNCEMENT_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
         run: |
           python3 -c '
-          import os, json, urllib.request
+          import os, json, glob, urllib.request
 
           tag = os.environ.get("TAG", "").strip()
           if not tag:
@@ -954,33 +1090,30 @@ jobs:
           repo_url = "https://github.com/koppot/Nebulae-torrent_client"
           logo = "https://asiandvdclub.org/images/logo.png"
 
+          # Name only platforms whose assets are in this run's downloaded artifacts.
+          present = {os.path.basename(p) for p in glob.glob("artifacts/**/*", recursive=True) if os.path.isfile(p)}
+          platforms = [
+              ("🐧 Linux (x86_64 - Ubuntu 22.04+ / Debian 12+)", "Linux", [("DEB Package", "Nebulae-Linux-x86_64.deb"), ("RPM Package", "Nebulae-Linux-x86_64.rpm"), ("AppImage", "Nebulae-Linux-x86_64.AppImage")]),
+              ("🍏 macOS (Apple Silicon)", "macOS Apple Silicon", [("DMG Image", "Nebulae-macOS-arm64.dmg"), ("App.zip", "Nebulae-macOS-arm64.dmg-app.zip")]),
+              ("🖥️ macOS (Intel x86_64)", "macOS Intel", [("DMG Image", "Nebulae-macOS-x64.dmg"), ("App.zip", "Nebulae-macOS-x64.dmg-app.zip")]),
+              ("🪟 Windows (x64)", "Windows", [("Setup Installer", "Nebulae-Setup-x64.exe"), ("Executable", "nebulae.exe")]),
+          ]
+          fields, names = [], []
+          for title, short, files in platforms:
+              value = " • ".join(f"[{label}]({repo_url}/releases/download/{tag}/{name})" for label, name in files if name in present)
+              if value:
+                  fields.append({"name": title, "value": value, "inline": False})
+                  names.append(short)
+          if not names:
+              raise SystemExit("No platform assets are present in artifacts/; not announcing")
+
           embed = {
               "title": f"🚀 Nebulae {tag} Released!",
               "url": f"{repo_url}/releases/tag/{tag}",
-              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on Windows, macOS, and Linux.",
+              "description": f"Official release build of **Nebulae** ({tag}) is now published and available for download on {', '.join(names)}.",
               "color": 15010068,
               "thumbnail": {"url": logo},
-              "fields": [
-                  {
-                      "name": "🐧 Linux (x86_64 - Ubuntu 22.04+ / Debian 12+)",
-                      "value": f"[DEB Package]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.deb) • [RPM Package]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.rpm) • [AppImage]({repo_url}/releases/download/{tag}/Nebulae-Linux-x86_64.AppImage)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🍏 macOS (Apple Silicon)",
-                      "value": f"[DMG Image]({repo_url}/releases/download/{tag}/Nebulae-macOS-arm64.dmg) • [App.zip]({repo_url}/releases/download/{tag}/Nebulae-macOS-arm64.dmg-app.zip)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🖥️ macOS (Intel x86_64)",
-                      "value": f"[DMG Image]({repo_url}/releases/download/{tag}/Nebulae-macOS-x64.dmg) • [App.zip]({repo_url}/releases/download/{tag}/Nebulae-macOS-x64.dmg-app.zip)",
-                      "inline": False
-                  },
-                  {
-                      "name": "🪟 Windows (x64)",
-                      "value": f"[Setup Installer]({repo_url}/releases/download/{tag}/Nebulae-Setup-x64.exe) • [Executable]({repo_url}/releases/download/{tag}/nebulae.exe)",
-                      "inline": False
-                  },
+              "fields": fields + [
                   {
                       "name": "📦 Checksums & Verification",
                       "value": f"Verified via [SHA256SUMS.txt]({repo_url}/releases/download/{tag}/SHA256SUMS.txt)",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
   "productName": "Nebulae",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "identifier": "org.asiandvdclub.nebulae",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -42,11 +42,11 @@
         },
         "appPosition": {
           "x": 180,
-          "y": 180
+          "y": 190
         },
         "applicationFolderPosition": {
           "x": 480,
-          "y": 180
+          "y": 190
         }
       }
     },
@@ -95,6 +95,16 @@
             "public.item"
           ]
         }
+      },
+      {
+        "ext": [
+          "iso"
+        ],
+        "name": "ISO Disc Image",
+        "description": "ISO Disc Image",
+        "mimeType": "application/x-iso9660-image",
+        "role": "Viewer",
+        "rank": "Default"
       }
     ],
     "linux": {

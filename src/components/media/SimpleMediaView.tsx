@@ -664,12 +664,17 @@ export const SimpleMediaView: React.FC = () => {
       // lands — four identical TMDB searches per launch were observed.
       setTmdbMap((prev) => ({ ...prev, [t.id]: {} }));
       invoke<ParsedMediaMetadata>('parse_media_title', { rawTitle: t.name })
-        .then((parsed) =>
-          invoke<FetchTmdbResult>('fetch_tmdb_release', {
-            title: parsed.clean_title,
+        .then((parsed) => {
+          // ASI-38: the shelf query falls back from clean_title to the torrent
+          // name, and an empty query is skipped entirely so no empty search
+          // ever reaches TMDB or MAL.
+          const query = parsed.clean_title?.trim() || (t.name ?? '').trim();
+          if (!query) return null;
+          return invoke<FetchTmdbResult>('fetch_tmdb_release', {
+            title: query,
             year: parsed.year ?? undefined,
-          }),
-        )
+          });
+        })
         .then((res) => {
           if (!res) {
             console.log('[tmdb] no match for', t.name);

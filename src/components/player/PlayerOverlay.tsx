@@ -25,6 +25,7 @@ import { listen } from '@tauri-apps/api/event';
 import { DiscStructureInfo } from '../../types';
 import { createMenuMoveGuard, MenuMoveGuard } from '../../lib/menuMoveGuard';
 import { armMenuReturnGuard, evaluateMenuReturnGuard, type MenuReturnGuardState } from '../../lib/menuReturnGuard';
+import { reconcileCast, type CastStatus } from '../../lib/castStatus';
 
 interface DiscoveredDevice {
   id: string;
@@ -193,6 +194,9 @@ export default function PlayerOverlay() {
   const player = usePlayerStore();
   const isWindowsWebView =
     typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('windows');
+  // The native AirPlay sender exists on macOS only; Windows and Linux have none.
+  const isMacWebView =
+    typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac');
   const nativeMenuPoint = (x: number, y: number) => {
     const scale = isWindowsWebView ? window.devicePixelRatio || 1 : 1;
     return { x: x * scale, y: y * scale };
@@ -232,6 +236,16 @@ export default function PlayerOverlay() {
   const [castStatus, setCastStatus] = useState<string | null>(null);
   const [castDeviceName, setCastDeviceName] = useState<string | null>(null);
   const [castActionLoading, setCastActionLoading] = useState(false);
+  // Disc restream (Part 6): the main feature streamed over HTTP for
+  // receivers that cannot decode authored disc structures.
+  const [discRestream, setDiscRestream] = useState<{ url: string; port: number; title_index: number; duration_ms: number; kind?: 'hls' | 'ts' | 'renderer' } | null>(null);
+  const [discRestreamError, setDiscRestreamError] = useState<string | null>(null);
+  const [discRestreamLoading, setDiscRestreamLoading] = useState(false);
+  // How the running disc stream is being consumed: a plain URL for a player
+  // on the receiver, an experimental AirPlay send, or an experimental
+  // libvlc renderer cast (Chromecast/DLNA). Decides what "Stop" calls.
+  const [discCastChannel, setDiscCastChannel] = useState<'url' | 'airplay' | 'renderer' | null>(null);
+  const [discCastLoading, setDiscCastLoading] = useState<string | null>(null);
   const discoveryTimerRef = useRef<number | null>(null);
   const airplayAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -348,6 +362,15 @@ export default function PlayerOverlay() {
   // cancelling pendingResumeRef so a 1-tick spoofed set_title(0) announce on
   // unpatched libVLC cannot wipe saved resume state.
   const menuConfirmPollsRef = useRef(0);
+  // Resume seek state tracking (L-017):
+  // After leaving disc menu, wait until title has played 2s with position advancing,
+  // seek once, check after 1s that position is within 5s of target; if fell back to menu
+  // or position did not land, stop without retrying and log result.
+  const resumePlayStartTimeRef = useRef<number | null>(null);
+  const resumeInitialPosRef = useRef<number | null>(null);
+  const resumeSeekDispatchedAtRef = useRef<number | null>(null);
+  const resumeTargetVerifiedRef = useRef<boolean>(false);
+  const resumeFailedRef = useRef<boolean>(false);
   // Guards against popup-only / JumpTitle-1 Blu-rays where clicking Menu
   // restarts the active feature at 0:00 instead of opening an authored Top Menu.
   const menuReturnGuardRef = useRef<MenuReturnGuardState | null>(null);
@@ -364,6 +387,11 @@ export default function PlayerOverlay() {
     pendingResumeRef.current = null;
     pendingResumeTitleRef.current = null;
     justLeftMenuRef.current = false;
+    resumePlayStartTimeRef.current = null;
+    resumeInitialPosRef.current = null;
+    resumeSeekDispatchedAtRef.current = null;
+    resumeTargetVerifiedRef.current = false;
+    resumeFailedRef.current = false;
     if (manualSeekingTimerRef.current !== null) {
       window.clearTimeout(manualSeekingTimerRef.current);
     }
@@ -396,6 +424,67 @@ export default function PlayerOverlay() {
     invoke('player_device_discovery_stop').catch(() => {});
   }, []);
 
+  const startDiscRestream = useCallback(async () => {
+    setDiscRestreamLoading(true);
+    setDiscRestreamError(null);
+    try {
+      const info = await invoke<{ url: string; port: number; title_index: number; duration_ms: number; kind?: 'hls' | 'ts' | 'renderer' }>('player_disc_restream_start');
+      setDiscRestream(info);
+      setDiscCastChannel('url');
+    } catch (e) {
+      setDiscRestreamError(String(e));
+    } finally {
+      setDiscRestreamLoading(false);
+    }
+  }, []);
+
+  // EXPERIMENTAL: cast the disc main feature through a libvlc renderer
+  // (Chromecast/DLNA). Errors are shown as they come from the backend.
+  const startCastRenderer = useCallback(async (device: DiscoveredDevice) => {
+    setDiscCastLoading(device.id);
+    setDiscRestreamError(null);
+    try {
+      const info = await invoke<{ url: string; port: number; title_index: number; duration_ms: number; kind?: 'hls' | 'ts' | 'renderer' }>('player_cast_renderer_start', { deviceId: device.id });
+      setDiscRestream(info);
+      setDiscCastChannel('renderer');
+    } catch (e) {
+      setDiscRestreamError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDiscCastLoading(null);
+    }
+  }, []);
+
+  // EXPERIMENTAL: send the disc main feature to an AirPlay receiver as an
+  // HLS URL. Waits until the stream has produced its first segments.
+  const startAirplayDisc = useCallback(async () => {
+    setDiscCastLoading('airplay');
+    setDiscRestreamError(null);
+    try {
+      const info = await invoke<{ url: string; port: number; title_index: number; duration_ms: number; kind?: 'hls' | 'ts' | 'renderer' }>('player_airplay_disc_start');
+      setDiscRestream(info);
+      setDiscCastChannel('airplay');
+    } catch (e) {
+      setDiscRestreamError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDiscCastLoading(null);
+    }
+  }, []);
+
+  const stopDiscRestream = useCallback(async () => {
+    if (discCastChannel === 'renderer') {
+      await invoke('player_cast_renderer_stop').catch(() => {});
+    } else {
+      await invoke('player_disc_restream_stop').catch(() => {});
+      if (discCastChannel === 'airplay') {
+        // Tear the receiver session down and resume local playback.
+        await invoke('player_device_return_to_local').catch(() => {});
+      }
+    }
+    setDiscRestream(null);
+    setDiscCastChannel(null);
+    setDiscRestreamError(null);
+  }, [discCastChannel]);
+
   const refreshDeviceList = useCallback(async () => {
     try {
       const devices = await invoke<DiscoveredDevice[]>('player_device_list');
@@ -411,10 +500,9 @@ export default function PlayerOverlay() {
     setPreflight(null);
     setPreflightError(null);
 
-    if (player.isDisc) {
-      return;
-    }
-
+    // Discs need discovery too: the experimental cast buttons pick a
+    // receiver from this list (the plain URL flow does not, but listing
+    // receivers costs nothing and tells the user what is reachable).
     setIsDiscovering(true);
     try {
       await invoke('player_device_discovery_start');
@@ -429,7 +517,7 @@ export default function PlayerOverlay() {
       setPreflightError(e instanceof Error ? e.message : String(e));
       setIsDiscovering(false);
     }
-  }, [player.isDisc, refreshDeviceList]);
+  }, [refreshDeviceList]);
 
   const handleSelectDevice = useCallback(async (device: DiscoveredDevice) => {
     setSelectedDevice(device);
@@ -543,6 +631,8 @@ export default function PlayerOverlay() {
     setCastStatus(null);
     setCastDeviceName(null);
     setCastActionLoading(false);
+    setDiscRestream(null);
+    setDiscRestreamError(null);
     wasAtMenuRef.current = false;
     menuConfirmPollsRef.current = 0;
     menuReturnGuardRef.current = null;
@@ -552,6 +642,11 @@ export default function PlayerOverlay() {
     initialResumeArmedRef.current = false;
     completedTitlesRef.current.clear();
     manualSeekingRef.current = false;
+    resumePlayStartTimeRef.current = null;
+    resumeInitialPosRef.current = null;
+    resumeSeekDispatchedAtRef.current = null;
+    resumeTargetVerifiedRef.current = false;
+    resumeFailedRef.current = false;
     if (manualSeekingTimerRef.current !== null) {
       window.clearTimeout(manualSeekingTimerRef.current);
       manualSeekingTimerRef.current = null;
@@ -726,7 +821,7 @@ export default function PlayerOverlay() {
           }).catch(() => {});
         }
       }
-      const shouldAttemptResume = (justLeftMenuRef.current || !initialResumeArmedRef.current) && !p.at_menu && p.length_ms > 300_000 && pendingResumeRef.current === null;
+      const shouldAttemptResume = (justLeftMenuRef.current || !initialResumeArmedRef.current) && !p.at_menu && p.length_ms > 300_000 && pendingResumeRef.current === null && !resumeFailedRef.current;
       if (shouldAttemptResume) {
         initialResumeArmedRef.current = true;
         if (completedTitlesRef.current.has(p.title)) {
@@ -737,6 +832,11 @@ export default function PlayerOverlay() {
           if (savedMs >= 10000) {
             pendingResumeRef.current = savedMs;
             pendingResumeTitleRef.current = p.title;
+            resumePlayStartTimeRef.current = null;
+            resumeInitialPosRef.current = null;
+            resumeSeekDispatchedAtRef.current = null;
+            resumeTargetVerifiedRef.current = false;
+            resumeFailedRef.current = false;
             invoke('log_frontend', { message: `[resume-diag] ARM armed: gen=${player.gen} pendingResume=${savedMs} pendingTitle=${p.title}` }).catch(() => {});
           } else {
             invoke('log_frontend', { message: `[resume-diag] ARM no-save: gen=${player.gen} savedMs=${savedMs} < 10000, not arming` }).catch(() => {});
@@ -749,29 +849,83 @@ export default function PlayerOverlay() {
         // Log each waiting tick while length_ms is not yet available (DVD async).
         invoke('log_frontend', { message: `[resume-diag] ARM waiting: gen=${player.gen} title=${p.title} length_ms=${p.length_ms} playing=${p.playing} (need length_ms>300000)` }).catch(() => {});
       }
-      // Apply the pending resume: wait until the feature is confirmed playing
-      // (VLC may briefly report length before actually playing), then seek
-      // once and clear. Guards:
-      //   - not at_menu: don't seek a menu
-      //   - playing: feature is confirmed live
-      //   - length_ms > 300_000: still the right kind of title
-      //   - title matches: same episode/title we saved for (DVD multi-episode)
-      //   - time_ms < target + 5000: user hasn't already sought past the target
-      if (pendingResumeRef.current !== null) {
+
+      // Resume execution & verification (L-017):
+      // Keep resume. Never seek while at_menu is true. After leaving a disc menu,
+      // wait until the title has played 2 s with position advancing, seek once,
+      // check after 1 s that the position is within 5 s of the target, and if the
+      // disc fell back to the menu or the position did not land, stop without retrying
+      // and log the result.
+      if (pendingResumeRef.current !== null && !resumeFailedRef.current) {
         const titleMatch = pendingResumeTitleRef.current === p.title;
-        const guardPlaying = p.playing;
-        const guardLen = p.length_ms > 300_000;
-        const guardTime = p.time_ms < pendingResumeRef.current + 5000;
-        const guardMenu = !p.at_menu;
-        if (titleMatch && guardMenu && guardPlaying && guardLen && guardTime) {
-          const seekTarget = pendingResumeRef.current;
-          pendingResumeRef.current = null;
-          pendingResumeTitleRef.current = null;
-          invoke('log_frontend', { message: `[resume-diag] SEEK dispatching: gen=${player.gen} positionMs=${seekTarget} title=${p.title} time_ms=${p.time_ms}` }).catch(() => {});
-          invoke('player_seek', { positionMs: seekTarget }).catch(() => {});
-        } else {
-          // Log each blocked tick (bounded: clears on seek or at_menu cancel).
-          invoke('log_frontend', { message: `[resume-diag] APPLY blocked: gen=${player.gen} pending=${pendingResumeRef.current} title=${p.title} pendingTitle=${pendingResumeTitleRef.current} titleMatch=${titleMatch} playing=${guardPlaying} length_ok=${guardLen} time_ok=${guardTime} at_menu=${p.at_menu}` }).catch(() => {});
+        const target = pendingResumeRef.current;
+        const now = Date.now();
+
+        if (p.at_menu) {
+          // Never seek while at_menu is true
+          if (menuConfirmPollsRef.current >= 2) {
+            invoke('log_frontend', { message: `[resume-diag] CANCEL: gen=${player.gen} confirmed at menu, clearing pendingResume=${target}` }).catch(() => {});
+            pendingResumeRef.current = null;
+            pendingResumeTitleRef.current = null;
+            justLeftMenuRef.current = false;
+            initialResumeArmedRef.current = true;
+          }
+        } else if (resumeSeekDispatchedAtRef.current === null) {
+          // Phase 1: Wait until the title has played 2 s with position advancing
+          if (titleMatch && p.playing && p.length_ms > 300_000) {
+            if (resumeInitialPosRef.current === null) {
+              resumeInitialPosRef.current = p.time_ms;
+              resumePlayStartTimeRef.current = now;
+              invoke('log_frontend', { message: `[resume-diag] Playback started: initial_time_ms=${p.time_ms}, waiting for 2s of advancing playback` }).catch(() => {});
+            } else {
+              const posAdvanced = p.time_ms > resumeInitialPosRef.current;
+              const playedDurationMs = now - (resumePlayStartTimeRef.current ?? now);
+              if (posAdvanced && playedDurationMs >= 2000) {
+                // Criteria met: 2 s played with position advancing. Seek once!
+                resumeSeekDispatchedAtRef.current = now;
+                invoke('log_frontend', {
+                  message: `[resume-diag] SEEK dispatching: gen=${player.gen} positionMs=${target} title=${p.title} current_time_ms=${p.time_ms} played_duration_ms=${playedDurationMs}`
+                }).catch(() => {});
+                invoke('player_seek', { positionMs: target }).catch(() => {});
+              } else if (!posAdvanced) {
+                invoke('log_frontend', {
+                  message: `[resume-diag] Waiting for position to advance: current_time_ms=${p.time_ms} initial=${resumeInitialPosRef.current} played_ms=${playedDurationMs}`
+                }).catch(() => {});
+              }
+            }
+          } else {
+            invoke('log_frontend', { message: `[resume-diag] APPLY blocked: gen=${player.gen} pending=${target} title=${p.title} pendingTitle=${pendingResumeTitleRef.current} titleMatch=${titleMatch} playing=${p.playing} length_ok=${p.length_ms > 300_000} at_menu=${p.at_menu}` }).catch(() => {});
+          }
+        } else if (!resumeTargetVerifiedRef.current) {
+          // Phase 2: Check after 1 s that the position is within 5 s of the target
+          const sinceSeekMs = now - resumeSeekDispatchedAtRef.current;
+          if (sinceSeekMs >= 1000) {
+            resumeTargetVerifiedRef.current = true;
+            if (p.at_menu) {
+              invoke('log_frontend', {
+                message: `[resume-diag] SEEK FAILED: disc fell back to menu (at_menu=true). Aborting resume without retry.`
+              }).catch(() => {});
+              resumeFailedRef.current = true;
+              pendingResumeRef.current = null;
+              pendingResumeTitleRef.current = null;
+            } else {
+              const diff = Math.abs(p.time_ms - target);
+              if (diff <= 5000) {
+                invoke('log_frontend', {
+                  message: `[resume-diag] SEEK VERIFIED: landed at ${p.time_ms}ms (target ${target}ms, diff ${diff}ms <= 5000ms). Resume complete.`
+                }).catch(() => {});
+                pendingResumeRef.current = null;
+                pendingResumeTitleRef.current = null;
+              } else {
+                invoke('log_frontend', {
+                  message: `[resume-diag] SEEK FAILED: position did not land within 5s (current ${p.time_ms}ms, target ${target}ms, diff ${diff}ms > 5000ms). Aborting resume without retry.`
+                }).catch(() => {});
+                resumeFailedRef.current = true;
+                pendingResumeRef.current = null;
+                pendingResumeTitleRef.current = null;
+              }
+            }
+          }
         }
       }
       // Cancel pending resume only once the menu has confirmed across >=2 poll
@@ -813,6 +967,45 @@ export default function PlayerOverlay() {
       invoke('player_device_discovery_stop').catch(() => {});
     };
   }, [player.open, player.resolvedPath, player.gen, syncViewport]);
+
+  // Keep the renderer-cast panel in step with the backend: a session that
+  // ended by itself must not leave "Stop casting" showing, and a live one the
+  // panel forgot (picker closed and reopened) is picked up again.
+  useEffect(() => {
+    if (!player.open || (!showDevicePicker && discCastChannel !== 'renderer')) return;
+    let cancelled = false;
+    const sync = async () => {
+      try {
+        const status = await invoke<CastStatus>('player_cast_status');
+        if (cancelled) return;
+        const action = reconcileCast(discCastChannel, status);
+        if (action === 'clear') {
+          setDiscRestream(null);
+          setDiscCastChannel(null);
+        } else if (action === 'adopt') {
+          setDiscRestream({ url: '', port: 0, title_index: 0, duration_ms: 0, kind: 'renderer' });
+          setDiscCastChannel('renderer');
+        }
+      } catch {
+        // non-blocking
+      }
+    };
+    void sync();
+    const timer = window.setInterval(() => void sync(), 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [player.open, showDevicePicker, discCastChannel]);
+
+  // When the player closes, drop the disc-restream panel state: the backend
+  // stop_session already released the stream.
+  useEffect(() => {
+    if (!player.open) {
+      setDiscRestream(null);
+      setDiscRestreamError(null);
+    }
+  }, [player.open]);
 
   // Listen for playback errors (e.g. AACS decryption failure detected by liveness check).
   useEffect(() => {
@@ -2366,27 +2559,167 @@ export default function PlayerOverlay() {
               </button>
             </div>
 
-            {/* If media is an authored disc */}
+            {/* Authored disc: receivers cannot decode disc structures; the
+                main feature is streamed over HTTP instead (Part 6). */}
             {player.isDisc ? (
               <div className="space-y-3 py-2">
-                <div className="flex items-start gap-3 p-3 rounded-md bg-yellow-500/10 border border-yellow-500/30">
-                  <AlertCircle className="w-5 h-5 text-yellow-400 shrink-0 mt-0.5" />
-                  <div className="text-xs text-white/90 space-y-1">
-                    <div className="font-semibold text-yellow-400">Authored Discs Not Supported</div>
-                    <div>
-                      Device playback currently supports standalone media files. Authored DVD and Blu-ray disc menus and disc structures are not supported for remote casting in this release.
+                {discRestream ? (
+                  <div className="space-y-2">
+                    <div className="text-xs text-white/90 space-y-1">
+                      {discCastChannel === 'renderer' ? (
+                        <>
+                          <div className="font-semibold text-white">Casting (experimental) to the receiver</div>
+                          <div>
+                            libvlc is transcoding the main feature and sending it to the receiver. Menus are not available remotely; local playback is paused.
+                          </div>
+                        </>
+                      ) : discCastChannel === 'airplay' ? (
+                        <>
+                          <div className="font-semibold text-white">Sending (experimental) to the AirPlay receiver</div>
+                          <div>
+                            The main feature is streamed to the receiver as HLS. Menus are not available remotely; local playback is paused.
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-semibold text-white">Main-feature stream running</div>
+                          <div>
+                            Open this URL in a player on the receiver device (for example VLC). The main feature is transcoded to H.264/AAC; menus are not available remotely.
+                          </div>
+                        </>
+                      )}
+                      {discRestreamError ? <div className="text-red-400">{discRestreamError}</div> : null}
+                    </div>
+                    {discRestream.url ? (
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 text-xs bg-black/40 border border-[#333333] rounded px-2 py-1 break-all text-white/80">
+                          {discRestream.url}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(discRestream.url).catch(() => {});
+                          }}
+                          className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    ) : null}
+                    <div className="flex justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void stopDiscRestream()}
+                        className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
+                      >
+                        Stop stream
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDevicePicker(false);
+                          stopDiscovery();
+                        }}
+                        className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
+                      >
+                        Close
+                      </button>
                     </div>
                   </div>
-                </div>
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowDevicePicker(false)}
-                    className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
-                  >
-                    Close
-                  </button>
-                </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-3 p-3 rounded-md bg-yellow-500/10 border border-yellow-500/30">
+                      <AlertCircle className="w-5 h-5 text-yellow-400 shrink-0 mt-0.5" />
+                      <div className="text-xs text-white/90 space-y-1">
+                        <div className="font-semibold text-yellow-400">Disc playback streams the main feature</div>
+                        <div>
+                          Receiver devices cannot decode authored DVD/Blu-ray menus, so Nebulae streams the main feature title, transcoded to H.264/AAC. Send it to a receiver with the experimental buttons below, or copy the URL into a player on the device (for example VLC). Casting to discs is experimental: the receiver may refuse or stall; errors are shown here.
+                        </div>
+                        {discRestreamError ? (
+                          <div className="text-red-400">{discRestreamError}</div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Experimental receiver cast (Chromecast/DLNA via libvlc,
+                        AirPlay via HLS). Discovered receivers are listed so the
+                        buttons have a target; errors surface verbatim. */}
+                    <div className="space-y-2">
+                      <div className="text-[11px] text-white/50">Receivers found on your network {isDiscovering ? '(searching…)' : ''}:</div>
+                      {discoveredDevices.length === 0 ? (
+                        <div className="p-3 text-center text-[11px] text-white/50 border border-[#262626] rounded-md bg-[#141414]">
+                          {isDiscovering ? 'Searching local network for receivers…' : 'No receivers found. Make sure the receiver is powered on and on the same network, then close and reopen this panel.'}
+                        </div>
+                      ) : (
+                        <div className="max-h-40 overflow-y-auto space-y-2">
+                          {discoveredDevices.map((dev) => (
+                            <div key={dev.id} className="flex items-center justify-between p-2.5 rounded-lg border border-[#2b2b2b] bg-[#1a1a1a]">
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-white truncate">{dev.name}</div>
+                                <div className="text-[10px] text-white/50 capitalize">
+                                  {dev.renderer_type === 'airplay' ? 'AirPlay' : (dev.renderer_type || 'Google Cast')}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={discCastLoading !== null}
+                                onClick={() => void startCastRenderer(dev)}
+                                className="ml-2 shrink-0 px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition disabled:opacity-50"
+                              >
+                                {discCastLoading === dev.id ? 'Starting…' : 'Cast (experimental)'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        {isMacWebView ? (
+                          <button
+                            type="button"
+                            disabled={discCastLoading !== null}
+                            onClick={() => void startAirplayDisc()}
+                            className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition disabled:opacity-50"
+                          >
+                            {discCastLoading === 'airplay' ? 'Sending…' : 'Send to AirPlay receiver (experimental)'}
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDiscovering(true);
+                            void refreshDeviceList();
+                          }}
+                          className="text-[11px] text-white/60 hover:text-white transition"
+                        >
+                          Rescan
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDevicePicker(false);
+                          stopDiscovery();
+                        }}
+                        className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        disabled={discRestreamLoading}
+                        onClick={() => void startDiscRestream()}
+                        className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition disabled:opacity-50"
+                      >
+                        {discRestreamLoading ? 'Starting…' : 'Start main-feature stream (copy URL)'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : !selectedDevice ? (
               /* Device Discovery List */
@@ -2606,6 +2939,35 @@ export default function PlayerOverlay() {
                           {preflightError}
                         </div>
                       )}
+
+                      {/* Experimental: libvlc renderer cast of the current file.
+                          It transcodes, so it is separate from the no-conversion
+                          path above and labelled as such. */}
+                      <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 space-y-2 text-xs">
+                        <div className="text-white/90">
+                          <span className="font-semibold text-yellow-400">Experimental cast:</span>{' '}
+                          libvlc transcodes this file and sends it to the receiver. Local playback is paused. The receiver may refuse or stall; errors are shown here.
+                        </div>
+                        {discRestreamError ? <div className="text-red-400">{discRestreamError}</div> : null}
+                        {discRestream && discCastChannel === 'renderer' ? (
+                          <button
+                            type="button"
+                            onClick={() => void stopDiscRestream()}
+                            className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition"
+                          >
+                            Stop casting
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={discCastLoading !== null}
+                            onClick={() => void startCastRenderer(selectedDevice)}
+                            className="px-3 py-1.5 text-xs rounded bg-white/15 text-white hover:bg-white/20 transition disabled:opacity-50"
+                          >
+                            {discCastLoading === selectedDevice.id ? 'Starting…' : 'Cast (experimental)'}
+                          </button>
+                        )}
+                      </div>
 
                       {/* Action buttons */}
                       <div className="flex justify-end gap-2 pt-2">

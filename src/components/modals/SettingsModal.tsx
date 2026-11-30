@@ -608,21 +608,10 @@ export const SettingsModal: React.FC = () => {
                       />
                       <span className="text-white">Inhibit system sleep when transfers are active</span>
                     </label>
-                    <label className="flex items-start gap-2 cursor-pointer pt-1">
-                      <input
-                        type="checkbox"
-                        checked={settings.auto_update_enabled}
-                        onChange={(e) => saveSettings({ auto_update_enabled: e.target.checked })}
-                        className="rounded border-[#333333] bg-[#1f1f1f] text-[#e50914] focus:ring-0 mt-0.5"
-                      />
-                      <div>
-                        <span className="text-white font-medium">Automatically check for updates (recommended)</span>
-                        <span className="block text-[11px] text-[#8c8c8c] mt-0.5">
-                          Periodically checks for signed releases and notifies when an update is available without downloading or installing in the background.
-                          On Linux Debian/RPM installations, updates are managed by your system package manager.
-                        </span>
-                      </div>
-                    </label>
+                    {/* The version-only update check and its status-bar notice always
+                        run. The stored auto_update_enabled field gates nothing since
+                        the automatic download/install flow was removed (7ae6d95), so
+                        there is no toggle for it; the manual action below stays. */}
 
                     {/* Manual Software Update Action */}
                     <div className="p-3.5 rounded-lg bg-[#1f1f1f] border border-[#333333] space-y-2.5 text-xs mt-3">
@@ -634,6 +623,9 @@ export const SettingsModal: React.FC = () => {
                           </span>
                           <p className="text-[11px] text-[#8c8c8c] mt-0.5">
                             Installed version: <span className="font-mono text-white">v{appVersion || '…'}</span>
+                            <span className="block">
+                              Nebulae checks for signed releases in the background and shows when a newer version is available. On Linux Debian/RPM installations, updates are managed by your system package manager.
+                            </span>
                           </p>
                         </div>
                         <button

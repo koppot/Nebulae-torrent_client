@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useConnectivityStore } from '../../stores/connectivityStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { Activity, CheckCircle, RefreshCw, Shield, ChevronDown, ChevronRight, Copy, Check, X } from 'lucide-react';
 
 export const ConnectivityDoctorModal: React.FC = () => {
   const { showConnectivityDoctor, setShowConnectivityDoctor } = useUiStore();
   const { report, isRunningTest, runDoctorTest } = useConnectivityStore();
+  const configuredPort = useSettingsStore((s) => s.settings.listening_port);
   const [activeAccordion, setActiveAccordion] = useState<string | null>(null);
   const [copiedCert, setCopiedCert] = useState(false);
 
@@ -76,7 +78,7 @@ export const ConnectivityDoctorModal: React.FC = () => {
               <span className="text-[10px] text-[#a3a3a3] block">Listening Port</span>
               <div className="mt-1 flex items-center justify-between font-mono">
                 <span className="text-sm font-bold text-white">
-                  {report ? report.listening_port : (isRunningTest ? 'Checking…' : '—')}
+                  {configuredPort || (report ? report.listening_port : '—')}
                 </span>
                 <span className="text-[10px] text-white bg-[#141414] px-1.5 py-0.5 rounded border border-[#333333]">
                   {report ? report.port_status : (isRunningTest ? 'Testing' : 'Untested')}

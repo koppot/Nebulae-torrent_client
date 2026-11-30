@@ -38,8 +38,10 @@ static UPDATER_IN_PROGRESS: std::sync::atomic::AtomicBool =
 static UPDATE_IS_STAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Spawns a background auto-updater check.
-/// Respects the user's `auto_update_enabled` preference with a strict early-return
-/// before performing any network requests or DNS lookups when disabled.
+/// The check is version-only and always runs, so the status bar can show that a
+/// newer version exists. No preference enables a download or install: those only
+/// happen from an explicit user action. (The stored `auto_update_enabled` field
+/// is kept for settings-file compatibility but gates nothing since 7ae6d95.)
 /// Checks at startup (after a 10s backoff) and periodically every 4 hours while
 /// the application remains running, using an atomic guard to prevent overlapping checks.
 ///
@@ -67,32 +69,15 @@ pub fn spawn_silent_background_updater(app: &tauri::AppHandle, db: Arc<crate::db
 }
 
 #[cfg(desktop)]
-async fn run_single_background_update_check(
-    handle: &tauri::AppHandle,
-    db: &Arc<crate::db::Database>,
+async fn run_single_background_update_check<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
+    // Kept in the signature for callers and future availability recording; the
+    // stored preference it used to carry is deliberately ignored (no gate).
+    _db: &Arc<crate::db::Database>,
 ) {
     use tracing::{debug, warn};
 
-    // 1. Strict zero-telemetry check: verify toggle from SQLite settings BEFORE any network or DNS call!
-    let auto_update_enabled = match db.get_setting("user_settings_json") {
-        Ok(Some(json)) => {
-            if let Ok(settings) =
-                serde_json::from_str::<crate::commands::settings::UserSettings>(&json)
-            {
-                settings.auto_update_enabled
-            } else {
-                true
-            }
-        }
-        _ => true,
-    };
-
-    if !auto_update_enabled {
-        debug!(
-            "Auto-update checks disabled in user settings; zero network requests or DNS queries will be made."
-        );
-        return;
-    }
+    debug!("Running version-only update check (always on; no preference gates it).");
 
     // Concurrency guard: prevent overlapping checks
     if UPDATER_IN_PROGRESS
@@ -123,8 +108,8 @@ async fn run_single_background_update_check(
 }
 
 #[cfg(desktop)]
-pub fn build_updater_instance(
-    handle: &tauri::AppHandle,
+pub fn build_updater_instance<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
 ) -> Result<tauri_plugin_updater::Updater, String> {
     use tauri_plugin_updater::UpdaterExt;
     use tracing::info;
@@ -162,8 +147,8 @@ pub fn build_updater_instance(
 }
 
 #[cfg(desktop)]
-pub async fn check_for_updates_impl(
-    handle: &tauri::AppHandle,
+pub async fn check_for_updates_impl<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
 ) -> Result<Option<AvailableUpdateInfo>, String> {
     use tauri::{Emitter, Manager};
     use tracing::{debug, info};
@@ -467,6 +452,204 @@ mod tests {
                 pending_lock.is_none(),
                 "PendingUpdateState must be empty initially"
             );
+        }
+    }
+
+    #[cfg(desktop)]
+    mod fake_feed {
+        use super::super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+        #[derive(Default)]
+        struct Hits {
+            feed: AtomicUsize,
+            download: AtomicUsize,
+        }
+
+        fn platform_key() -> String {
+            let os = match std::env::consts::OS {
+                "macos" => "darwin",
+                other => other,
+            };
+            format!("{os}-{}", std::env::consts::ARCH)
+        }
+
+        async fn serve(version: &str) -> (String, Arc<Hits>) {
+            use axum::{extract::State, routing::get, Json, Router};
+            let hits = Arc::new(Hits::default());
+            let base = Arc::new(std::sync::Mutex::new(String::new()));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            *base.lock().unwrap() = format!("http://{addr}");
+            let version = version.to_string();
+            let feed_state = (hits.clone(), base.clone(), version);
+            let app = Router::new()
+                .route(
+                    "/latest.json",
+                    get(
+                        |State((hits, base, version)): State<(
+                            Arc<Hits>,
+                            Arc<std::sync::Mutex<String>>,
+                            String,
+                        )>| async move {
+                            hits.feed.fetch_add(1, Ordering::SeqCst);
+                            let url = format!("{}/download", base.lock().unwrap());
+                            Json(serde_json::json!({
+                                "version": version,
+                                "notes": "fake feed",
+                                "platforms": {
+                                    platform_key(): { "url": url, "signature": "unused" }
+                                }
+                            }))
+                        },
+                    ),
+                )
+                .route(
+                    "/download",
+                    get({
+                        let hits = hits.clone();
+                        move || {
+                            let hits = hits.clone();
+                            async move {
+                                hits.download.fetch_add(1, Ordering::SeqCst);
+                                "payload"
+                            }
+                        }
+                    }),
+                )
+                .with_state(feed_state);
+            tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+            (format!("http://{addr}/latest.json"), hits)
+        }
+
+        fn build_app(endpoint: &str) -> tauri::App<tauri::test::MockRuntime> {
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().plugins.0.insert(
+                "updater".to_string(),
+                serde_json::json!({
+                    "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ1MkNBQThCQkJCQzZGNDEKUldSQmI3eTdpNm9zUmFSM2RQOVlHZllGeFM1dHlpNU5JRitYaytjK3BNMTFwMHYrZjB4VHNuQ1dQNk5ZNGJ2OUI=",
+                    "endpoints": [endpoint],
+                    "dangerous-insecure-transport-protocol": true
+                }),
+            );
+            tauri::test::mock_builder()
+                .plugin(tauri_plugin_updater::Builder::new().build())
+                .manage(PendingUpdateState::default())
+                .manage(StagedUpdateState::default())
+                .build(context)
+                .expect("build mock app")
+        }
+
+        fn db_with_auto_update(enabled: bool) -> (Arc<crate::db::Database>, std::path::PathBuf) {
+            let dir = std::env::temp_dir().join(format!(
+                "nebulae_updater_test_{}_{}",
+                std::process::id(),
+                rand_suffix()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let db = crate::db::Database::new(&dir.join("t.db")).expect("open db");
+            let settings = crate::commands::settings::UserSettings {
+                auto_update_enabled: enabled,
+                ..Default::default()
+            };
+            db.set_setting(
+                "user_settings_json",
+                &serde_json::to_string(&settings).unwrap(),
+            )
+            .unwrap();
+            (Arc::new(db), dir)
+        }
+
+        fn rand_suffix() -> u128 {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        }
+
+        fn pending_version(app: &tauri::App<tauri::test::MockRuntime>) -> Option<String> {
+            use tauri::Manager;
+            let state = app.state::<PendingUpdateState>();
+            let lock = state.0.lock().unwrap();
+            lock.as_ref().map(|(_, info)| info.version.clone())
+        }
+
+        async fn background_check(
+            version: &str,
+            auto_update: bool,
+        ) -> (Option<String>, usize, usize) {
+            let _serial = SERIAL.lock().await;
+            let (endpoint, hits) = serve(version).await;
+            let app = build_app(&endpoint);
+            let (db, dir) = db_with_auto_update(auto_update);
+            run_single_background_update_check(app.handle(), &db).await;
+            let out = (
+                pending_version(&app),
+                hits.feed.load(Ordering::SeqCst),
+                hits.download.load(Ordering::SeqCst),
+            );
+            let _ = std::fs::remove_dir_all(dir);
+            out
+        }
+
+        #[tokio::test]
+        async fn auto_update_on_newer_version_is_recorded_without_download() {
+            let (pending, feed, download) = background_check("99.0.0", true).await;
+            assert_eq!(pending.as_deref(), Some("99.0.0"));
+            assert_eq!((feed, download), (1, 0));
+        }
+
+        #[tokio::test]
+        async fn auto_update_off_still_checks_version_without_download() {
+            let (pending, feed, download) = background_check("99.0.0", false).await;
+            assert_eq!(feed, 1, "version-only check must still reach the feed");
+            assert_eq!(pending.as_deref(), Some("99.0.0"));
+            assert_eq!(download, 0, "never downloads");
+        }
+
+        #[tokio::test]
+        async fn auto_update_off_same_version_reports_no_update() {
+            let _serial = SERIAL.lock().await;
+            let app_version = {
+                let probe = build_app("http://127.0.0.1:9/latest.json");
+                probe.package_info().version.to_string()
+            };
+            drop(_serial);
+            let (pending, feed, download) = background_check(&app_version, false).await;
+            assert_eq!(pending, None);
+            assert_eq!((feed, download), (1, 0));
+        }
+
+        #[tokio::test]
+        async fn auto_update_off_unreachable_feed_records_nothing_and_does_not_panic() {
+            let _serial = SERIAL.lock().await;
+            let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = closed.local_addr().unwrap();
+            drop(closed);
+            let app = build_app(&format!("http://{addr}/latest.json"));
+            let (db, dir) = db_with_auto_update(false);
+            run_single_background_update_check(app.handle(), &db).await;
+            assert_eq!(pending_version(&app), None);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[tokio::test]
+        async fn manual_check_works_with_auto_update_off() {
+            let _serial = SERIAL.lock().await;
+            let (endpoint, hits) = serve("99.0.0").await;
+            let app = build_app(&endpoint);
+            let (_db, dir) = db_with_auto_update(false);
+            let info = check_for_updates_impl(app.handle())
+                .await
+                .expect("manual check")
+                .expect("update available");
+            assert_eq!(info.version, "99.0.0");
+            assert_eq!(hits.download.load(Ordering::SeqCst), 0);
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 }

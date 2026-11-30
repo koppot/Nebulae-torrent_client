@@ -1,14 +1,49 @@
 #!/usr/bin/env python3
 """
 Generate a Tauri 2-compliant latest.json updater manifest for draft test-builds release.
+
+Fails closed: latest.json is only written after verify-release-provenance.py
+accepts --sha, --record and every asset listed, and only platforms whose payload
+file is among those verified assets may appear in it.
+
+usage: generate-updater-manifest.py --sha <40hex> --record <record.json> asset...
 """
+import argparse
+import importlib.util
 import os
 import glob
 import json
+import sys
 import datetime
 from pathlib import Path
 
-def main():
+
+def load_gate():
+    spec = importlib.util.spec_from_file_location(
+        "verify_release_provenance",
+        Path(__file__).resolve().with_name("verify-release-provenance.py"),
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    return gate
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sha", required=True)
+    ap.add_argument("--record", required=True)
+    ap.add_argument("assets", nargs="+")
+    args = ap.parse_args(argv)
+
+    record = json.loads(Path(args.record).read_text(encoding="utf-8"))
+    errs = load_gate().verify(args.sha, args.assets, record)
+    if errs:
+        for e in errs:
+            print("FAIL", e, file=sys.stderr)
+        print("REFUSED: provenance gate failed, latest.json not written", file=sys.stderr)
+        return 1
+    verified = {Path(a).name for a in args.assets}
+
     repo = os.environ.get("GH_REPO", "koppot/Nebulae-torrent_client").strip()
     repo_url = f"https://github.com/{repo}"
     base_url = f"{repo_url}/releases/download/test-builds"
@@ -96,12 +131,24 @@ def main():
             "url": f"{base_url}/Nebulae-Setup-x64.exe"
         }
 
+    if not manifest["platforms"]:
+        print("REFUSED: no platform signature found; latest.json not written", file=sys.stderr)
+        return 1
+    unverified = sorted(
+        p for p, v in manifest["platforms"].items() if Path(v["url"]).name not in verified
+    )
+    if unverified:
+        print(f"REFUSED: no verified asset for platform(s) {', '.join(unverified)}; latest.json not written", file=sys.stderr)
+        return 1
+
     out_file = Path("latest.json")
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     print("Generated test-builds latest.json:")
     print(json.dumps(manifest, indent=2))
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

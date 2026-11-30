@@ -12,7 +12,8 @@ pub fn spawn_telemetry_loop(
     scoped: Arc<crate::engine::ScopedEngine>,
 ) {
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(500));
+        // Polling cadence: 1000 ms, completion-aware, with skipped missed ticks
+        let mut interval = tokio::time::interval(Duration::from_millis(1000));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         let mut last_emitted_torrents: Option<Vec<TorrentItem>> = None;
@@ -56,10 +57,18 @@ pub fn spawn_telemetry_loop(
                     if let Some(ui) = ui_torrents {
                         let has_changed = last_emitted_torrents.as_ref() != Some(&ui);
                         if has_changed || heartbeat_due {
+                            let t_emit = Instant::now();
                             let _ = app_handle.emit(
                                 "nebulae://telemetry",
                                 serde_json::json!({ "remote": remote_scope, "torrents": &ui }),
                             );
+                            let emit_ms = t_emit.elapsed().as_millis();
+                            if emit_ms > 200 {
+                                tracing::warn!(
+                                    "[perf] Telemetry emit 'nebulae://telemetry' took {}ms (>200ms)",
+                                    emit_ms
+                                );
+                            }
                             last_emitted_torrents = Some(ui);
                             last_emitted_at = Instant::now();
                         }
@@ -152,4 +161,48 @@ pub fn spawn_peer_history_loop(engine: SharedEngine, db: Arc<Database>) {
             }
         }
     });
+}
+
+/// D23: sample the engine's incoming-port reachability every five minutes and
+/// log the first reading plus every transition. A long session log then shows
+/// when the listening port opened or closed, so the cause (router mapping,
+/// VPN, engine restart, check logic) can be correlated with other log lines
+/// before any fix is attempted. The probe is the daemon's own bounded
+/// port-test RPC, identical to the connectivity doctor's.
+pub fn spawn_port_watch_loop(engine: SharedEngine, db: Arc<Database>) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(300));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last: Option<Option<bool>> = None;
+        loop {
+            interval.tick().await;
+            let engine = Arc::clone(&engine);
+            let reading =
+                match tokio::task::spawn_blocking(move || engine.check_port_open(None)).await {
+                    Ok(reading) => reading,
+                    Err(error) => {
+                        tracing::warn!("[port-watch] probe worker failed: {error}");
+                        continue;
+                    }
+                };
+            let port = listening_port_from_settings(&db);
+            match last {
+                None => tracing::info!(port, open = ?reading, "[port-watch] initial sample"),
+                Some(prev) if prev != reading => tracing::info!(
+                    port,
+                    prev = ?prev,
+                    now = ?reading,
+                    "[port-watch] port reachability changed"
+                ),
+                _ => {}
+            }
+            last = Some(reading);
+        }
+    });
+}
+
+/// The port the engine listens on, read from the stored user settings (the
+/// same source as the connectivity doctor and startup).
+fn listening_port_from_settings(db: &Database) -> u16 {
+    crate::commands::settings::configured_listening_port(db)
 }

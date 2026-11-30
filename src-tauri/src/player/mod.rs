@@ -14,7 +14,9 @@
 
 pub mod airplay_macos;
 pub mod device;
+pub mod disc_restream;
 pub mod engine;
+pub mod hls_cast;
 pub mod output;
 
 #[cfg(target_os = "macos")]
@@ -121,10 +123,29 @@ pub struct PlayerState {
     /// Serializes session open and teardown calls so concurrent open requests
     /// cannot race and create duplicate concurrent playback sessions.
     pub open_lock: tokio::sync::Mutex<()>,
+    /// How many VLC teardowns (stop+release) are currently running on
+    /// background "vlc-teardown" threads (Windows only; the sync macOS/Linux
+    /// close path never increments this). B7 0.2.9-rc: a new open waits for
+    /// this to reach 0 before touching libvlc, because every session shares
+    /// ONE libvlc instance and calling into it while the old stop is still
+    /// inside libvlc's object locks blocks the open for the whole teardown
+    /// (BD-J stop measured at 9-20 s, once 37 s). Incremented by
+    /// VlcSession::close_in_background before the thread spawns, decremented
+    /// when the thread finishes (or immediately if it failed to spawn).
+    /// Arc so the background thread can own a clone (the thread needs 'static).
+    pub teardown_in_flight: std::sync::Arc<AtomicUsize>,
     /// Encoded black-bar cropping state.
     pub framing: Mutex<FramingState>,
     /// Last poll transition state logged: (gen, title, at_menu, playing) for bounded diagnostics.
     pub last_logged_poll_state: Mutex<Option<(u64, i32, bool, bool)>>,
+    /// Last (session_gen, title) for which a poll length/time fallback was
+    /// logged, so the fallback diagnostic is logged once per title, not once
+    /// per second.
+    pub last_length_fallback_log: Mutex<Option<(u64, i32)>>,
+    /// Active disc restream (Part 6 "Play on Device" for authored discs):
+    /// a SECOND media player + media on the shared libvlc instance streaming
+    /// the main feature over HTTP. `None` when no restream runs.
+    pub disc_restream: Mutex<Option<disc_restream::DiscRestream>>,
     /// DVD title the viewer just asked for with the step-title control. The
     /// main-feature lock (`feature_lock`) takes it so that it follows the
     /// viewer instead of pulling playback back. Cleared with every session.
@@ -233,6 +254,33 @@ impl Default for FramingState {
             stable_samples: 0,
             polls_since_reassert: 0,
         }
+    }
+}
+
+/// C13 (D9): a mouse click landing on the video surface may pull the main
+/// window back to the foreground only when the main window is actually shown
+/// and not minimized. If the surface is ever left visible while the main
+/// window is hidden or iconic (for example over a borderless game), activating
+/// Nebulae would minimize or cover the other application, so it is suppressed.
+pub fn surface_click_may_reforeground(main_visible: bool, main_iconic: bool) -> bool {
+    main_visible && !main_iconic
+}
+
+#[cfg(test)]
+mod c13_focus_guard_tests {
+    use super::surface_click_may_reforeground;
+
+    #[test]
+    fn surface_click_reforegrounds_only_when_main_is_shown_and_not_minimized() {
+        // Normal case: main window shown and restored — a click on the video
+        // surface may re-foreground the app (direct user interaction).
+        assert!(surface_click_may_reforeground(true, false));
+        // Surface still visible while the main window is minimized (e.g. over
+        // a borderless game): activating Nebulae would minimize the game.
+        assert!(!surface_click_may_reforeground(true, true));
+        // Main window hidden (player closed but surface leaked visible).
+        assert!(!surface_click_may_reforeground(false, false));
+        assert!(!surface_click_may_reforeground(false, true));
     }
 }
 

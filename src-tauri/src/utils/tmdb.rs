@@ -268,12 +268,29 @@ pub struct TmdbMatch {
 
 /// Search TMDB for a release and cache its poster as WebP.
 /// `lookup_key` is the DB cache key (per release title+year).
+/// ASI-38: an empty or whitespace title must never reach the provider.
+fn non_empty_query(title: &str) -> Option<&str> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
 pub fn fetch_poster(
     db: &crate::db::Database,
     lookup_key: &str,
     title: &str,
     year: Option<i32>,
 ) -> Result<Option<TmdbMatch>, String> {
+    // ASI-38: an empty or whitespace title must never reach the provider; the
+    // empty query previously went out as a real search.
+    let title = match non_empty_query(title) {
+        Some(query) => query,
+        None => return Ok(None),
+    };
+
     // 1. Cached match?
     // v2: the search pipeline gained suffix-stripping retries and the
     // first_air_date_year fix (owner: "Banner of the Stars III OVA" never
@@ -739,6 +756,19 @@ pub fn cached_overview(db: &crate::db::Database, lookup_key: &str) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_title_never_reaches_the_provider() {
+        // ASI-38: an empty or whitespace title is a normal no-match, and no
+        // network request may be built from it.
+        assert!(non_empty_query("").is_none());
+        assert!(non_empty_query("   \t\n ").is_none());
+        assert_eq!(non_empty_query("  Fuuka  "), Some("Fuuka"));
+        // End to end: the guard fires before any client is built.
+        let db = crate::db::Database::new(std::path::Path::new(":memory:")).unwrap();
+        assert!(fetch_poster(&db, "k1", "", None).unwrap().is_none());
+        assert!(fetch_poster(&db, "k2", "   \t ", None).unwrap().is_none());
+    }
 
     #[test]
     fn missing_key_is_not_an_error() {

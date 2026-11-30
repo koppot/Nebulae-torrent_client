@@ -370,6 +370,78 @@ impl Default for UserSettings {
     }
 }
 
+/// Set once the stock-port migration has run (or the user has saved settings).
+pub const LISTENING_PORT_STOCK_MIGRATED_KEY: &str = "listening_port_stock_migrated_v029";
+/// Set when the user changed the incoming port in Settings. A user-chosen port
+/// is never replaced by the automatic candidate search.
+pub const LISTENING_PORT_USER_CHOSEN_KEY: &str = "listening_port_user_chosen";
+
+/// Move a stored stock Transmission port (51413) to the Nebulae default
+/// (41413) exactly once. After the flag is set, 51413 is an ordinary
+/// user-chosen port. Returns true when the value was changed.
+pub fn migrate_stock_listening_port_once(db: &Database, settings: &mut UserSettings) -> bool {
+    if db
+        .get_setting(LISTENING_PORT_STOCK_MIGRATED_KEY)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return false;
+    }
+    let _ = db.set_setting(LISTENING_PORT_STOCK_MIGRATED_KEY, "true");
+    if settings.listening_port == 51413 {
+        settings.listening_port = 41413;
+        true
+    } else {
+        false
+    }
+}
+
+/// Startup form of the migration: when the stored stock port is moved, the new
+/// value is written back at once. The engine is started with the migrated value
+/// in memory; leaving the stored settings on 51413 would make the daemon, the
+/// connectivity doctor, the port test and the Settings screen disagree about
+/// the port until some later save.
+pub fn migrate_stock_listening_port_and_store(db: &Database, settings: &mut UserSettings) -> bool {
+    if !migrate_stock_listening_port_once(db, settings) {
+        return false;
+    }
+    if let Ok(json) = serde_json::to_string(settings) {
+        let _ = db.set_setting("user_settings_json", &json);
+    }
+    true
+}
+
+/// After settings were saved: the user now owns the port (the stock-port
+/// migration must not run again), and a changed port is remembered as
+/// user-chosen and logged once with old, new and source.
+pub fn record_listening_port_save(db: &Database, previous: u16, new: u16) {
+    let _ = db.set_setting(LISTENING_PORT_STOCK_MIGRATED_KEY, "true");
+    if new != previous {
+        let _ = db.set_setting(LISTENING_PORT_USER_CHOSEN_KEY, "true");
+        tracing::info!("[port] listening port changed {previous} -> {new} (source: settings)");
+    }
+}
+
+/// The incoming port stored in the user settings: the single source every
+/// reader (startup, connectivity doctor, port watch) uses. No mapping happens
+/// here; the stock-port migration is applied at load time, once.
+pub fn configured_listening_port(db: &Database) -> u16 {
+    db.get_setting("user_settings_json")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<UserSettings>(&s).ok())
+        .map(|s| s.listening_port)
+        .unwrap_or_else(|| UserSettings::default().listening_port)
+}
+
+pub fn listening_port_is_user_chosen(db: &Database) -> bool {
+    db.get_setting(LISTENING_PORT_USER_CHOSEN_KEY)
+        .ok()
+        .flatten()
+        .is_some()
+}
+
 pub fn load_user_settings_from_db(db: &Database) -> UserSettings {
     let mut settings = UserSettings::default();
 
@@ -383,8 +455,9 @@ pub fn load_user_settings_from_db(db: &Database) -> UserSettings {
             // Migrate the stock Transmission default port to the Nebulae-
             // specific default so existing installs move off a port a
             // standalone Transmission client on the same machine may claim.
-            if parsed.listening_port == 51413 {
-                parsed.listening_port = 41413;
+            // Once only: running it on every load discarded a user who chose
+            // 51413 on purpose (ASI-40).
+            if migrate_stock_listening_port_once(db, &mut parsed) {
                 migrated = true;
             }
 
@@ -423,6 +496,24 @@ pub fn load_user_settings(db: State<Arc<Database>>) -> Result<UserSettings, Stri
     Ok(load_user_settings_from_db(&db))
 }
 
+/// Stores the settings after `os_step` (the autostart entry, which can fail on
+/// the OS) succeeded. A save that reports an error makes the UI roll back, so
+/// it must not leave the new incoming port stored and flagged as chosen.
+fn store_settings_after(
+    db: &Database,
+    settings: &UserSettings,
+    os_step: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let previous_port = configured_listening_port(db);
+    let json = serde_json::to_string(settings)
+        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
+    os_step()?;
+    db.set_setting("user_settings_json", &json)
+        .map_err(|e| format!("Failed to save settings: {e}"))?;
+    record_listening_port_save(db, previous_port, settings.listening_port);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn save_user_settings(
     _app: tauri::AppHandle,
@@ -454,20 +545,24 @@ pub fn save_user_settings(
         &settings.seeding_limit_action,
     )?;
 
-    let json = serde_json::to_string(&settings)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-
-    db.set_setting("user_settings_json", &json)
-        .map_err(|e| format!("Failed to save settings: {e}"))?;
-
-    apply_autostart(settings.start_on_boot, settings.start_minimized)?;
+    if settings.listening_port == 0 {
+        return Err("The incoming port must be between 1 and 65535".to_string());
+    }
+    store_settings_after(&db, &settings, || {
+        apply_autostart(settings.start_on_boot, settings.start_minimized)
+    })?;
 
     // Mark minimize_to_tray as explicitly acknowledged/saved so future migrations do not override it
     let _ = db.set_setting("minimize_to_tray_migrated_v028", "true");
 
     // Apply all session settings to the live engine immediately so the user
     // does not have to restart the daemon for changes to take effect.
-    let _ = engine.apply_global_settings(&settings);
+    // The settings are stored, so a failure here does not fail the save (the next
+    // start uses them); it must still leave a trace for "I changed it and nothing
+    // happened" reports.
+    if let Err(e) = engine.apply_global_settings(&settings) {
+        tracing::warn!("[settings] saved, but the running engine did not take them: {e}");
+    }
 
     #[cfg(target_os = "macos")]
     crate::player::embed_macos::update_blackout_state(&_app);
@@ -818,6 +913,119 @@ pub fn validate_seeding_limit_action_transition(
 mod tests {
     use super::*;
 
+    fn port_db(port: u16) -> Database {
+        let db = Database::new(std::path::Path::new(":memory:")).expect("test db");
+        let s = UserSettings {
+            listening_port: port,
+            ..Default::default()
+        };
+        db.set_setting("user_settings_json", &serde_json::to_string(&s).unwrap())
+            .unwrap();
+        db
+    }
+
+    #[test]
+    fn stock_port_is_migrated_once_and_then_belongs_to_the_user() {
+        let db = port_db(51413);
+        // First load after the upgrade: the stored stock default moves to 41413.
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 41413);
+        assert_eq!(
+            configured_listening_port(&db),
+            41413,
+            "migration is persisted"
+        );
+
+        // The user now picks 51413 on purpose; every later load keeps it.
+        let chosen = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        db.set_setting(
+            "user_settings_json",
+            &serde_json::to_string(&chosen).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 51413);
+        assert_eq!(configured_listening_port(&db), 51413);
+    }
+
+    #[test]
+    fn startup_migration_writes_the_moved_port_back_so_every_reader_agrees() {
+        let db = port_db(51413);
+        let mut s: UserSettings =
+            serde_json::from_str(&db.get_setting("user_settings_json").unwrap().unwrap()).unwrap();
+        assert!(migrate_stock_listening_port_and_store(&db, &mut s));
+        assert_eq!(s.listening_port, 41413);
+        assert_eq!(
+            configured_listening_port(&db),
+            41413,
+            "the stored port is what the daemon was started with"
+        );
+        assert_eq!(load_user_settings_from_db(&db).listening_port, 41413);
+        // Later starts leave a deliberate 51413 alone.
+        let mut chosen = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        assert!(!migrate_stock_listening_port_and_store(&db, &mut chosen));
+        assert_eq!(chosen.listening_port, 51413);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_stored_port_and_its_flags_alone() {
+        let db = port_db(41413);
+        let wanted = UserSettings {
+            listening_port: 52000,
+            ..Default::default()
+        };
+        let err = store_settings_after(&db, &wanted, || Err("autostart refused".to_string()))
+            .unwrap_err();
+        assert_eq!(err, "autostart refused");
+        assert_eq!(configured_listening_port(&db), 41413);
+        assert!(!listening_port_is_user_chosen(&db));
+
+        store_settings_after(&db, &wanted, || Ok(())).unwrap();
+        assert_eq!(configured_listening_port(&db), 52000);
+        assert!(listening_port_is_user_chosen(&db));
+    }
+
+    #[test]
+    fn saving_a_changed_port_marks_it_user_chosen_and_stops_the_stock_migration() {
+        let db = port_db(41413);
+        assert!(!listening_port_is_user_chosen(&db));
+        record_listening_port_save(&db, 41413, 41413);
+        assert!(
+            !listening_port_is_user_chosen(&db),
+            "an unchanged port is not a choice"
+        );
+
+        record_listening_port_save(&db, 41413, 52000);
+        assert!(listening_port_is_user_chosen(&db));
+        // The flag from the save also protects a later 51413 from the migration.
+        let mut s = UserSettings {
+            listening_port: 51413,
+            ..Default::default()
+        };
+        assert!(!migrate_stock_listening_port_once(&db, &mut s));
+        assert_eq!(s.listening_port, 51413);
+    }
+
+    #[test]
+    fn chosen_port_is_read_back_unchanged_by_every_reader() {
+        for port in [1024u16, 41414, 52123, 65535] {
+            let db = port_db(port);
+            assert_eq!(load_user_settings_from_db(&db).listening_port, port);
+            assert_eq!(configured_listening_port(&db), port);
+        }
+    }
+
+    #[test]
+    fn configured_port_defaults_to_41413_without_stored_settings() {
+        let db = Database::new(std::path::Path::new(":memory:")).expect("test db");
+        assert_eq!(configured_listening_port(&db), 41413);
+    }
+
     #[test]
     fn test_user_settings_default_and_roundtrip() {
         let defaults = UserSettings::default();
@@ -851,6 +1059,27 @@ mod tests {
         assert_eq!(deserialized.engine, "transmission");
         assert!(!deserialized.racing_mode_enabled);
         assert!(deserialized.auto_update_enabled);
+    }
+
+    #[test]
+    fn test_old_settings_file_with_auto_update_field_still_loads() {
+        // The Settings UI toggle was removed (nothing gates on the field since
+        // 7ae6d95), but existing settings files still carry it. It must keep
+        // deserializing — with its stored value preserved — and never be
+        // rejected or dropped as an unknown field.
+        let old_json = r#"{"download_directory": "/tmp/custom", "listening_port": 6889, "auto_update_enabled": false}"#;
+        let deserialized: UserSettings = serde_json::from_str(old_json)
+            .expect("An old settings file containing auto_update_enabled must still load");
+        assert_eq!(deserialized.download_directory, "/tmp/custom");
+        assert_eq!(deserialized.listening_port, 6889);
+        assert!(
+            !deserialized.auto_update_enabled,
+            "The stored value is preserved (and ignored) after the toggle removal"
+        );
+
+        // Round-tripping keeps the field so nothing is lost on the next save.
+        let reserialized = serde_json::to_string(&deserialized).unwrap();
+        assert!(reserialized.contains("auto_update_enabled"));
     }
 
     #[test]

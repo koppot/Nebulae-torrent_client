@@ -203,9 +203,7 @@ pub fn run() {
         if s.engine.trim() == "librqbit" {
             s.engine = "transmission".to_string();
         }
-        if s.listening_port == 51413 {
-            s.listening_port = 41413;
-        }
+        commands::settings::migrate_stock_listening_port_and_store(&db, &mut s);
         s
     };
 
@@ -239,12 +237,6 @@ pub fn run() {
         }
         if s.engine.trim() == "librqbit" {
             s.engine = "transmission".to_string();
-        }
-        // Migrate the stock Transmission default port to the Nebulae-specific
-        // default so a standalone Transmission install on the same machine
-        // (stock port 51413) never fights the bundled daemon for the bind.
-        if s.listening_port == 51413 {
-            s.listening_port = 41413;
         }
         s
     };
@@ -380,6 +372,8 @@ pub fn run() {
     let engine_for_telemetry = Arc::clone(&local_engine);
     let engine_for_peer_history = Arc::clone(&local_engine);
     let db_for_peer_history = Arc::clone(&db);
+    let engine_for_port_watch = Arc::clone(&local_engine);
+    let db_for_port_watch = Arc::clone(&db);
     let engine_for_watcher = Arc::clone(&local_engine);
     let db_for_watcher = Arc::clone(&db);
     let engine_for_rss = Arc::clone(&local_engine);
@@ -412,6 +406,7 @@ pub fn run() {
         .manage(updater::PendingUpdateState::default())
         .manage(player::PlayerState::default())
         .manage(commands::qbit_import::QbitImportState::default())
+        .manage(commands::torrent::CreateTorrentJob::default())
         .setup(move |app| {
             use tauri::Manager;
             // Rounded app corners (owner, Movist-style): apply once at
@@ -513,6 +508,9 @@ pub fn run() {
                 engine_for_peer_history,
                 db_for_peer_history,
             );
+            // D23: log port reachability transitions over the session so the
+            // "listening port closes mid-session" report can be attributed.
+            engine::telemetry::spawn_port_watch_loop(engine_for_port_watch, db_for_port_watch);
             engine::watcher::spawn_watched_folder_loop(engine_for_watcher, db_for_watcher);
             engine::rss::spawn_rss_loop(engine_for_rss, db_for_rss);
             commands::tracker::spawn_stats_poller(db_for_stats_poller);
@@ -782,7 +780,9 @@ pub fn run() {
             _ => {}
         })
         .on_menu_event(app_menu::handle_menu_event)
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static> =
+                Box::new(tauri::generate_handler![
             // Diagnostics & Recovery
             commands::diagnostics::get_engine_init_error,
             commands::diagnostics::log_frontend,
@@ -848,7 +848,10 @@ pub fn run() {
             commands::torrent::rename_torrent_folder,
             commands::torrent::inspect_torrent_file,
             commands::torrent::add_torrent_bytes,
+            commands::torrent::add_torrent_staged,
             commands::torrent::create_torrent_file,
+            commands::torrent::cancel_create_torrent,
+            commands::torrent::get_create_torrent_status,
             commands::torrent::export_torrent_file,
             commands::torrent::save_torrent_file_as,
             commands::tailscale::tailscale_status,
@@ -878,6 +881,7 @@ pub fn run() {
             commands::adc_device::get_adc_device_info,
             commands::adc_device::register_adc_device,
             commands::adc_device::redeem_adc_delivery,
+            commands::adc_device::set_adc_device_priority,
             // Smart Peering
             commands::peering::get_peering_settings,
             commands::peering::save_peering_settings,
@@ -957,6 +961,12 @@ pub fn run() {
             commands::media::player_device_discovery_stop,
             commands::media::player_device_list,
             commands::media::player_device_preflight,
+            commands::media::player_disc_restream_start,
+            commands::media::player_disc_restream_stop,
+            commands::media::player_cast_renderer_start,
+            commands::media::player_cast_renderer_stop,
+            commands::media::player_cast_status,
+            commands::media::player_airplay_disc_start,
             commands::media::player_device_start,
             commands::media::player_device_return_to_local,
             commands::media::player_device_stop,
@@ -1029,7 +1039,18 @@ pub fn run() {
             updater::get_available_update,
             updater::download_and_install_update,
             updater::get_update_staged,
-        ])
+            ]);
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                let cmd = invoke.message.command().to_string();
+                let t0 = std::time::Instant::now();
+                let res = handler(invoke);
+                let elapsed_ms = t0.elapsed().as_millis();
+                if elapsed_ms > 200 {
+                    tracing::warn!("[perf] Tauri command '{}' took {}ms (>200ms)", cmd, elapsed_ms);
+                }
+                res
+            }
+        })
         .build(tauri::generate_context!())
         .expect("Error while building Nebulae application");
 

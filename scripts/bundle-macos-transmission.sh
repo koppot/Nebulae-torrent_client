@@ -39,6 +39,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PATCH_FILE="$SCRIPT_DIR/patches/transmission-${VERSION}-identity-override.patch"
 
+# NEBULAE_TARGET_ARCH (arm64 or x86_64, optional): the architecture the daemon
+# must have. The build links the host's Homebrew libraries, so it can only be
+# built on a machine of that architecture; a mismatch stops here, before any
+# download, and the staged binary is checked again below.
+TARGET_ARCH="${NEBULAE_TARGET_ARCH:-}"
+if [ -n "$TARGET_ARCH" ]; then
+    case "$TARGET_ARCH" in arm64|x86_64) ;; *) echo "ERROR: NEBULAE_TARGET_ARCH must be arm64 or x86_64, not '$TARGET_ARCH'" >&2; exit 1 ;; esac
+    if [ "$(uname -m)" != "$TARGET_ARCH" ]; then
+        echo "ERROR: the daemon must be $TARGET_ARCH but this machine is $(uname -m); build it on a native $TARGET_ARCH Mac." >&2
+        exit 1
+    fi
+fi
+
 # Staging dir OUTSIDE target/ (rust-cache nesting precedent).
 STAGING_DIR="src-tauri/transmission-staging"
 TARBALL="$STAGING_DIR/transmission-${VERSION}.tar.xz"
@@ -167,6 +180,13 @@ rm -f "$TARGET_DIR/transmission-daemon" "$TARGET_DIR/bundled-libraries.json"
 mkdir -p "$TARGET_DIR/lib"
 cp -L "$DAEMON_BIN" "$TARGET_DIR/transmission-daemon"
 chmod 755 "$TARGET_DIR/transmission-daemon"
+if [ -n "$TARGET_ARCH" ]; then
+    DAEMON_ARCHS="$(lipo -archs "$TARGET_DIR/transmission-daemon")"
+    if [ "$DAEMON_ARCHS" != "$TARGET_ARCH" ]; then
+        echo "ERROR: the staged transmission-daemon has architectures '$DAEMON_ARCHS', expected $TARGET_ARCH only." >&2
+        exit 1
+    fi
+fi
 
 # --- 2. Bundle every non-system dependency and rewrite the load commands ---
 # Build the macOS 11.0 dependency replacements from source so the shipped app

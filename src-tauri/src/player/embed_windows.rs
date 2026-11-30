@@ -24,15 +24,14 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyNameTextW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
-    GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, LoadCursorW, RegisterClassExW,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_DBLCLKS, CS_HREDRAW,
-    CS_VREDRAW, GWLP_WNDPROC, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW,
-    SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW,
-    SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCACTIVATE, WM_SETFOCUS, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WNDPROC,
-    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
-    WS_VISIBLE,
+    GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible, LoadCursorW,
+    RegisterClassExW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_DBLCLKS,
+    CS_HREDRAW, CS_VREDRAW, GWLP_WNDPROC, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW,
+    SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNA,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCACTIVATE, WM_SETFOCUS, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WNDPROC, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 unsafe extern "system" fn surface_wndproc_init(
@@ -100,6 +99,18 @@ static RETIRED_VIDEO_SLOTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 const MAX_RETIRED_SLOTS_QUEUE: usize = 64;
 
+/// B3 (0.2.9-rc): cache of the VLC input HWND keyed by the ACTIVE_VIDEO_SLOT
+/// value that produced it, so a mouse move does not re-walk the child window
+/// tree on every event. Invalidated by slot change, a destroyed HWND, or the
+/// retire sweep.
+static VLC_INPUT_HWND_CACHE: Mutex<Option<(isize, isize)>> = Mutex::new(None);
+
+fn invalidate_vlc_input_hwnd_cache() {
+    if let Ok(mut guard) = VLC_INPUT_HWND_CACHE.lock() {
+        *guard = None;
+    }
+}
+
 /// Must only be called on the Win32 main UI thread that created the slot HWNDs.
 unsafe fn sweep_retired_slots() {
     let slots = match RETIRED_VIDEO_SLOTS.lock() {
@@ -113,6 +124,7 @@ unsafe fn sweep_retired_slots() {
         }
         let _ =
             ACTIVE_VIDEO_SLOT.compare_exchange(raw as isize, 0, Ordering::SeqCst, Ordering::SeqCst);
+        invalidate_vlc_input_hwnd_cache();
         let hwnd = HWND(raw as _);
         if IsWindow(Some(hwnd)).as_bool() {
             let _ = DestroyWindow(hwnd);
@@ -134,6 +146,7 @@ pub(crate) fn release_session_surface(slot_hwnd: usize) {
         Ordering::SeqCst,
         Ordering::SeqCst,
     );
+    invalidate_vlc_input_hwnd_cache();
     {
         let mut guard = match RETIRED_VIDEO_SLOTS.lock() {
             Ok(g) => g,
@@ -243,6 +256,29 @@ pub(crate) fn update_video_surface_position(main_h: HWND) {
 
         let _ = ShowWindow(video_hwnd, SW_SHOWNA);
 
+        // B1 (0.2.9-rc): a333d1d made this SetWindowPos unconditional, so every
+        // activation/resize/wndproc pass re-issues a synchronous SetWindowPos even
+        // when nothing changed. Skip entirely when geometry and Z-order are already
+        // exactly what we want; otherwise issue the minimal call. a333d1d's Z-order
+        // purpose (video directly behind main) is preserved.
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_HWNDPREV};
+        let mut cur = RECT::default();
+        let geometry_same = GetWindowRect(video_hwnd, &mut cur).is_ok()
+            && cur.left == cx
+            && cur.top == cy
+            && (cur.right - cur.left) == cw
+            && (cur.bottom - cur.top) == ch;
+        let zorder_same = GetWindow(video_hwnd, GW_HWNDPREV)
+            .map(|above| above == main_h)
+            .unwrap_or(false);
+        if geometry_same && zorder_same {
+            return;
+        }
+        let flags = if geometry_same {
+            SWP_NOACTIVATE.0 | SWP_NOMOVE.0 | SWP_NOSIZE.0
+        } else {
+            SWP_NOACTIVATE.0
+        };
         // Position video_hwnd directly behind main_h in Z-order.
         let _ = SetWindowPos(
             video_hwnd,
@@ -251,7 +287,7 @@ pub(crate) fn update_video_surface_position(main_h: HWND) {
             cy,
             cw,
             ch,
-            SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0),
+            SET_WINDOW_POS_FLAGS(flags),
         );
     }
 }
@@ -701,7 +737,11 @@ pub fn set_overlay_hidden(app: &AppHandle, hidden: bool) -> Result<(), String> {
                         let _ = ShowWindow(slot_h, SW_SHOWNA);
                     }
                 }
-                let _ = ShowWindow(video_hwnd, SW_SHOW);
+                let _ = ShowWindow(video_hwnd, SW_SHOWNA);
+                // C13 (D9): SW_SHOWNA, not SW_SHOW. This show runs on the player-open
+                // path and must not activate the surface; every other surface show in
+                // this file already uses SW_SHOWNA. An activating show here could pull
+                // the surface (not the controls) to the foreground over another app.
                 // Perform one-time Z-order arrangement when showing playback, outside position handlers.
                 let (cx, cy, cw, ch) = get_client_rect_in_screen(main_h);
                 if cw > 0 && ch > 0 {
@@ -788,6 +828,12 @@ pub fn sync_frame(
 /// Apply rounded corners to the main window using DwmSetWindowAttribute
 /// (Windows 10 1809+). Best-effort: silently no-ops on older Windows
 /// or if the main HWND is not yet available.
+///
+/// # Safety
+///
+/// Calls Win32/DWM functions on the main window handle. `app` must be the
+/// live application handle, and the caller must be on a thread from which the
+/// main HWND may be touched (the existing callers run it on the main thread).
 pub unsafe fn apply_window_corner_radius(app: &AppHandle, _radius: f64) {
     overlay_app_init(app.clone());
     if let Ok(hwnd) = main_hwnd(app) {
@@ -920,15 +966,39 @@ unsafe fn find_vlc_window_in_tree(container: HWND) -> Option<HWND> {
 
 unsafe fn find_vlc_video_main_window(parent: HWND) -> Option<HWND> {
     let slot_val = ACTIVE_VIDEO_SLOT.load(Ordering::Acquire);
+    // B3 (0.2.9-rc): serve from the cache when the slot key still matches and
+    // the HWND is alive; fall back to the walk otherwise.
+    if let Ok(guard) = VLC_INPUT_HWND_CACHE.lock() {
+        if let Some((cached_slot, cached_hwnd)) = *guard {
+            if cached_slot == slot_val && cached_hwnd != 0 {
+                let hwnd = HWND(cached_hwnd as _);
+                if IsWindow(Some(hwnd)).as_bool() {
+                    return Some(hwnd);
+                }
+            }
+        }
+    }
     if slot_val != 0 {
         let slot_hwnd = HWND(slot_val as _);
         if IsWindow(Some(slot_hwnd)).as_bool() {
             if let Some(target) = find_vlc_window_in_tree(slot_hwnd) {
+                if let Ok(mut guard) = VLC_INPUT_HWND_CACHE.lock() {
+                    *guard = Some((slot_val, target.0 as isize));
+                }
                 return Some(target);
             }
         }
     }
-    find_vlc_window_in_tree(parent)
+    let target = find_vlc_window_in_tree(parent)?;
+    // Only cache the parent-tree fallback when there is no slot: with a live
+    // slot a failed slot walk may succeed on the next event, and a cached
+    // fallback would mask it.
+    if slot_val == 0 {
+        if let Ok(mut guard) = VLC_INPUT_HWND_CACHE.lock() {
+            *guard = Some((0, target.0 as isize));
+        }
+    }
+    Some(target)
 }
 
 fn is_vlc_input_window_class(name: &str) -> bool {
@@ -1057,7 +1127,7 @@ unsafe fn map_mouse_lparam(
     surface: HWND,
     target: HWND,
     lparam: LPARAM,
-) -> Result<(LPARAM, POINT, RECT), InputDisposition> {
+) -> Result<(LPARAM, POINT, RECT, RECT, bool), InputDisposition> {
     let (px, py) = unpack_mouse_lparam(lparam.0);
     let mut pt = POINT {
         x: px as i32,
@@ -1078,8 +1148,17 @@ unsafe fn map_mouse_lparam(
     ) {
         return Err(InputDisposition::OutsideTarget);
     }
-    if should_scale_uhd_bluray_mouse() {
-        let active_rect = find_vlc_video_output_rect_in_target(target).unwrap_or(target_rect);
+    // B2 (0.2.9-rc): 58d71a8 made the recursive "VLC video output" rect walk
+    // unconditional. It is cleared as the cause of the multi-second stalls
+    // (Task 5 §6) but is a pure per-event cost for every non-UHD menu move;
+    // run it only when UHD scaling can actually apply (the rev2 behavior).
+    let scaled = should_scale_uhd_bluray_mouse();
+    let active_rect = if scaled {
+        find_vlc_video_output_rect_in_target(target).unwrap_or(target_rect)
+    } else {
+        target_rect
+    };
+    if scaled {
         let (sx, sy) = scale_uhd_bluray_menu_point(
             pt.x,
             pt.y,
@@ -1092,7 +1171,7 @@ unsafe fn map_mouse_lparam(
         pt.y = sy;
     }
     let mapped = LPARAM(((pt.x as u16 as u32) | ((pt.y as u16 as u32) << 16)) as isize);
-    Ok((mapped, pt, target_rect))
+    Ok((mapped, pt, target_rect, active_rect, scaled))
 }
 
 fn mouse_point_lparam(x: f64, y: f64) -> LPARAM {
@@ -1116,7 +1195,9 @@ unsafe fn log_move_disposition(
     target: Option<HWND>,
     raw: (f64, f64),
     pt: Option<POINT>,
-    rect: Option<RECT>,
+    client_rect: Option<RECT>,
+    video_rect: Option<RECT>,
+    scaled: bool,
 ) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1141,15 +1222,22 @@ unsafe fn log_move_disposition(
         let pt_str = pt
             .map(|p| format!("({},{})", p.x, p.y))
             .unwrap_or_else(|| "none".to_string());
-        let rect_str = rect
-            .map(|r| format!("{:?}", r))
+        let client_str = client_rect
+            .map(|r| format!("{}x{}", r.right - r.left, r.bottom - r.top))
             .unwrap_or_else(|| "none".to_string());
+        let video_str = video_rect
+            .map(|r| format!("{}x{}", r.right - r.left, r.bottom - r.top))
+            .unwrap_or_else(|| "none".to_string());
+        let forwarded = disp == InputDisposition::Posted;
         tracing::info!(
-            "[menu-input] forward_mouse_move: raw=({:.1}, {:.1}) mapped={} target_bounds={} disp={:?} target_hwnd={:?} class={:?}",
+            "[menu-input] forward_mouse_move: raw=({:.1}, {:.1}) mapped={} client_size={} video_size={} scaled={} forwarded={} disp={:?} target_hwnd={:?} class={:?}",
             raw.0,
             raw.1,
             pt_str,
-            rect_str,
+            client_str,
+            video_str,
+            scaled,
+            forwarded,
             disp,
             target_raw,
             class_name
@@ -1168,17 +1256,26 @@ unsafe fn post_vlc_mouse_move(
         Some(t) => t,
         None => {
             log_child_hierarchy(surface);
-            log_move_disposition(InputDisposition::NoTarget, None, raw, None, None);
+            log_move_disposition(
+                InputDisposition::NoTarget,
+                None,
+                raw,
+                None,
+                None,
+                None,
+                false,
+            );
             return InputDisposition::NoTarget;
         }
     };
-    let (mapped, pt, target_rect) = match map_mouse_lparam(surface, target, lparam) {
-        Ok(v) => v,
-        Err(disp) => {
-            log_move_disposition(disp, Some(target), raw, None, None);
-            return disp;
-        }
-    };
+    let (mapped, pt, target_rect, active_rect, scaled) =
+        match map_mouse_lparam(surface, target, lparam) {
+            Ok(v) => v,
+            Err(disp) => {
+                log_move_disposition(disp, Some(target), raw, None, None, None, false);
+                return disp;
+            }
+        };
     let disp = match PostMessageW(Some(target), WM_MOUSEMOVE, wparam, mapped) {
         Ok(_) => InputDisposition::Posted,
         Err(e) => {
@@ -1186,7 +1283,15 @@ unsafe fn post_vlc_mouse_move(
             InputDisposition::NativeApiFailure
         }
     };
-    log_move_disposition(disp, Some(target), raw, Some(pt), Some(target_rect));
+    log_move_disposition(
+        disp,
+        Some(target),
+        raw,
+        Some(pt),
+        Some(target_rect),
+        Some(active_rect),
+        scaled,
+    );
     disp
 }
 
@@ -1206,18 +1311,19 @@ unsafe fn post_vlc_mouse_click(surface: HWND, lparam: LPARAM, raw: (f64, f64)) -
         }
     };
     let class_name = get_window_class_name(target);
-    let (mapped, pt, target_rect) = match map_mouse_lparam(surface, target, lparam) {
-        Ok(v) => v,
-        Err(disp) => {
-            tracing::warn!(
-                "[menu-input] click rejected: disposition={:?} target HWND={:?} class={:?}",
-                disp,
-                target.0,
-                class_name
-            );
-            return disp;
-        }
-    };
+    let (mapped, pt, target_rect, active_rect, scaled) =
+        match map_mouse_lparam(surface, target, lparam) {
+            Ok(v) => v,
+            Err(disp) => {
+                tracing::warn!(
+                    "[menu-input] click rejected: disposition={:?} target HWND={:?} class={:?}",
+                    disp,
+                    target.0,
+                    class_name
+                );
+                return disp;
+            }
+        };
     const MK_LBUTTON: usize = 0x0001;
     let mut disp = InputDisposition::Posted;
     if let Err(e) = PostMessageW(Some(target), WM_MOUSEMOVE, WPARAM(0), mapped) {
@@ -1230,13 +1336,23 @@ unsafe fn post_vlc_mouse_click(surface: HWND, lparam: LPARAM, raw: (f64, f64)) -
         tracing::warn!("[menu-input] click WM_LBUTTONUP failed: {e}");
         disp = InputDisposition::NativeApiFailure;
     }
+    let forwarded = disp == InputDisposition::Posted;
+    let client_w = target_rect.right - target_rect.left;
+    let client_h = target_rect.bottom - target_rect.top;
+    let video_w = active_rect.right - active_rect.left;
+    let video_h = active_rect.bottom - active_rect.top;
     tracing::info!(
-        "[menu-input] forward_mouse_click: raw=({:.1}, {:.1}) mapped=({},{}) target_bounds={:?} disp={:?} target_hwnd={:?} class={:?}",
+        "[menu-input] forward_mouse_click: raw=({:.1}, {:.1}) mapped=({},{}) client_size=({}x{}) video_size=({}x{}) scaled={} forwarded={} disp={:?} target_hwnd={:?} class={:?}",
         raw.0,
         raw.1,
         pt.x,
         pt.y,
-        target_rect,
+        client_w,
+        client_h,
+        video_w,
+        video_h,
+        scaled,
+        forwarded,
         disp,
         target.0,
         class_name
@@ -1283,7 +1399,22 @@ unsafe extern "system" fn overlay_wndproc(
             // Instead, activate main_hwnd and synchronize the video surface directly behind it.
             if let Some(app) = overlay_app_handle() {
                 if let Ok(main_h) = main_hwnd(app) {
-                    let _ = SetForegroundWindow(main_h);
+                    // C13 (D9): never yank Nebulae to the foreground over another
+                    // application. If the main window is hidden or minimized while
+                    // the surface still receives a click (e.g. the surface was left
+                    // visible over a borderless game), activating Nebulae here would
+                    // minimize the game; suppress it and log so the Windows repro
+                    // produces evidence.
+                    let visible = IsWindowVisible(main_h).as_bool();
+                    let iconic = IsIconic(main_h).as_bool();
+                    if crate::player::surface_click_may_reforeground(visible, iconic) {
+                        let _ = SetForegroundWindow(main_h);
+                    } else {
+                        tracing::info!(
+                            visible, iconic,
+                            "[focus-guard] WM_MOUSEACTIVATE re-foreground suppressed (main hidden or minimized)"
+                        );
+                    }
                     update_video_surface_position(main_h);
                 }
             }
@@ -1697,12 +1828,33 @@ pub fn window_minimize_native(app: &AppHandle) -> Result<(), String> {
     if minimize_to_tray_enabled(app) {
         if let Some(win) = app.get_webview_window("main") {
             let _ = win.hide();
+            // D16: hiding (not minimizing) removes the taskbar button by
+            // design; log it so a "vanished from the taskbar" report can be
+            // attributed to the minimize-to-tray setting immediately.
+            tracing::info!(
+                "[win-state] minimize: minimize-to-tray enabled -> window hidden (no taskbar button; restore via tray)"
+            );
             return Ok(());
         }
         return Err("main window not found".into());
     }
     if let Some(win) = app.get_webview_window("main") {
-        return win.minimize().map_err(|e| format!("minimize: {e}"));
+        let result = win.minimize().map_err(|e| format!("minimize: {e}"));
+        // D16: record the post-action state so the Windows repro shows whether
+        // the window is actually iconic and still has a taskbar button.
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+                tracing::info!(
+                    "[win-state] minimize: ok={} iconic={} visible={} taskbar_visible={}",
+                    result.is_ok(),
+                    IsIconic(hwnd).as_bool(),
+                    IsWindowVisible(hwnd).as_bool(),
+                    win.is_visible().unwrap_or(false)
+                );
+            }
+        }
+        return result;
     }
     let hwnd = main_hwnd(app)?;
     unsafe {
@@ -1720,11 +1872,26 @@ pub fn window_maximize_toggle_native(app: &AppHandle) -> Result<(), String> {
                 IsZoomed(hwnd).as_bool()
             })
             .unwrap_or_else(|_| win.is_maximized().unwrap_or(false));
-        if zoomed {
-            return win.unmaximize().map_err(|e| format!("unmaximize: {e}"));
+        let result = if zoomed {
+            win.unmaximize().map_err(|e| format!("unmaximize: {e}"))
         } else {
-            return win.maximize().map_err(|e| format!("maximize: {e}"));
+            win.maximize().map_err(|e| format!("maximize: {e}"))
+        };
+        // D16: log the post-toggle state so "maximize broken" repros show the
+        // realized geometry state, not just the API result.
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
+                tracing::info!(
+                    "[win-state] maximize-toggle: was_zoomed={} ok={} now_zoomed={} iconic={}",
+                    zoomed,
+                    result.is_ok(),
+                    IsZoomed(hwnd).as_bool(),
+                    IsIconic(hwnd).as_bool()
+                );
+            }
         }
+        return result;
     }
     let hwnd = main_hwnd(app)?;
     unsafe {
@@ -1784,7 +1951,63 @@ pub fn forward_mouse_move(app: &AppHandle, x: f64, y: f64) -> Result<InputDispos
     Ok(disp)
 }
 
+// B4 (0.2.9-rc): mouse MOVES are forwarded on a dedicated worker thread with
+// latest-value coalescing (single-slot, drop-oldest queue). The synchronous
+// Tauri command (main thread) only enqueues; the full find_vlc_video_main_window
+// walk + PostMessageW runs here, so a slow or hung forward can no longer freeze
+// the UI thread (Task 5 §16: the main thread went silent for >2 min right after
+// the first forwarded move). Clicks stay synchronous so they keep returning the
+// real InputDisposition.
+static MOUSE_MOVE_PENDING: std::sync::Mutex<Option<(AppHandle, f64, f64)>> =
+    std::sync::Mutex::new(None);
+static MOUSE_MOVE_KICK: std::sync::Condvar = std::sync::Condvar::new();
+static MOUSE_MOVE_WORKER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+pub fn forward_mouse_move_async(app: &AppHandle, x: f64, y: f64) {
+    MOUSE_MOVE_WORKER.get_or_init(|| {
+        let _ = std::thread::Builder::new()
+            .name("vlc-menu-mouse-move".into())
+            .spawn(|| loop {
+                let job = {
+                    let mut pending = match MOUSE_MOVE_PENDING.lock() {
+                        Ok(g) => g,
+                        Err(p) => p.into_inner(),
+                    };
+                    loop {
+                        if let Some(job) = pending.take() {
+                            break job;
+                        }
+                        pending = match MOUSE_MOVE_KICK.wait(pending) {
+                            Ok(g) => g,
+                            Err(p) => p.into_inner(),
+                        };
+                    }
+                };
+                let t = std::time::Instant::now();
+                let disp = forward_mouse_move(&job.0, job.1, job.2);
+                let elapsed = t.elapsed().as_micros();
+                if elapsed > 1000 {
+                    tracing::warn!(
+                        "[perf] mouse-move worker: forward_mouse_move took {}µs (disp {:?})",
+                        elapsed,
+                        disp
+                    );
+                }
+            });
+    });
+    // Latest-value coalescing: replace any not-yet-consumed move.
+    if let Ok(mut pending) = MOUSE_MOVE_PENDING.lock() {
+        *pending = Some((app.clone(), x, y));
+    }
+    MOUSE_MOVE_KICK.notify_one();
+}
+
 pub fn forward_mouse_click(app: &AppHandle, x: f64, y: f64) -> Result<InputDisposition, String> {
+    // A queued older hover must not land after this click and move the menu
+    // highlight away from the clicked button.
+    if let Ok(mut pending) = MOUSE_MOVE_PENDING.lock() {
+        pending.take();
+    }
     let hwnd_val = app
         .state::<crate::player::PlayerState>()
         .overlay_view

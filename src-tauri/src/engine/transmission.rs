@@ -344,7 +344,52 @@ pub struct TransmissionRpcClient {
     rpc_url: std::sync::RwLock<String>,
     auth_header: Option<String>,
     session_id: Mutex<Option<String>>,
-    client: reqwest::blocking::Client,
+    read_client: reqwest::blocking::Client,
+    mutation_client: reqwest::blocking::Client,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpcPolicy {
+    /// Interactive local read (peers, torrent details): total budget 5s, connect timeout at most 1s,
+    /// at most 1 transport retry only on connection establishment failure after 100ms.
+    InteractiveLocal,
+    /// Background local overview/history read: total budget 3s, connect timeout at most 1s, no transport retry.
+    BackgroundLocal,
+    /// Mutations: operation-specific total budget (default 30s), connect timeout 5s, no transport retry.
+    Mutation,
+}
+
+impl RpcPolicy {
+    pub fn total_budget(&self) -> Duration {
+        match self {
+            RpcPolicy::InteractiveLocal => Duration::from_secs(5),
+            RpcPolicy::BackgroundLocal => Duration::from_secs(3),
+            RpcPolicy::Mutation => Duration::from_secs(30),
+        }
+    }
+
+    pub fn connect_timeout(&self) -> Duration {
+        match self {
+            RpcPolicy::InteractiveLocal => Duration::from_secs(1),
+            RpcPolicy::BackgroundLocal => Duration::from_secs(1),
+            RpcPolicy::Mutation => Duration::from_secs(5),
+        }
+    }
+
+    pub fn max_connect_retries(&self) -> usize {
+        match self {
+            RpcPolicy::InteractiveLocal => 1,
+            RpcPolicy::BackgroundLocal => 0,
+            RpcPolicy::Mutation => 0,
+        }
+    }
+
+    pub fn retry_delay(&self) -> Duration {
+        match self {
+            RpcPolicy::InteractiveLocal => Duration::from_millis(100),
+            _ => Duration::ZERO,
+        }
+    }
 }
 
 /// `ids` in Transmission RPC accepts NUMBERS (session ids) or strings
@@ -463,10 +508,18 @@ impl TransmissionRpcClient {
             None
         };
 
-        let client = reqwest::blocking::Client::builder()
+        // Shared connection pool with no_proxy for local daemon traffic
+        let read_client = reqwest::blocking::Client::builder()
             .no_proxy()
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(1))
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap_or_default();
+
+        let mutation_client = reqwest::blocking::Client::builder()
+            .no_proxy()
             .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(30))
             .build()
             .unwrap_or_default();
 
@@ -474,7 +527,8 @@ impl TransmissionRpcClient {
             rpc_url: std::sync::RwLock::new(format!("http://127.0.0.1:{port}/transmission/rpc")),
             auth_header: auth,
             session_id: Mutex::new(None),
-            client,
+            read_client,
+            mutation_client,
         }
     }
 
@@ -488,79 +542,70 @@ impl TransmissionRpcClient {
         }
     }
 
-    /// Low-level RPC call handler with automatic CSRF session-id negotiation.
-    pub fn request(&self, method: &str, arguments: Option<Value>) -> Result<Value, String> {
-        self.request_internal(method, arguments, true)
-    }
-
-    /// RPC call handler without transport retry for non-idempotent or destructive calls.
-    pub fn request_no_retry(
+    /// Low-level RPC call handler with explicit request policy, monotonic absolute deadlines,
+    /// bounded retries, and CSRF session-id negotiation within the remaining budget.
+    pub fn request_with_policy(
         &self,
         method: &str,
         arguments: Option<Value>,
+        policy: RpcPolicy,
     ) -> Result<Value, String> {
-        self.request_internal(method, arguments, false)
-    }
-
-    fn request_internal(
-        &self,
-        method: &str,
-        arguments: Option<Value>,
-        retry_on_transport: bool,
-    ) -> Result<Value, String> {
+        let deadline = std::time::Instant::now() + policy.total_budget();
         let payload = json!({
             "method": method,
             "arguments": arguments.unwrap_or_else(|| json!({}))
         });
 
-        for attempt in 0..2 {
-            // Bounded retry on transport errors: the daemon may be briefly
-            // unreachable (watchdog restart backoff after a crash, or the
-            // first seconds after a relaunch). Re-sending is safe for idempotent
-            // calls — but must NOT be performed on destructive calls like
-            // torrent-remove, where retry could send duplicate operations or
-            // mask in-flight deletions.
-            let mut resp = None;
-            let mut last_err = String::new();
-            let wait_delays: &[u64] = if retry_on_transport {
-                &[0u64, 1000, 2000, 2500, 3000]
-            } else {
-                &[0u64]
+        let mut connect_retries = 0;
+        let mut csrf_retried = false;
+
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(format!(
+                    "Transmission RPC '{method}' timed out after {:?}",
+                    policy.total_budget()
+                ));
+            }
+
+            // Lock discipline: copy url and session_id, drop locks before HTTP I/O
+            let url = self
+                .rpc_url
+                .read()
+                .map(|g| g.clone())
+                .unwrap_or_else(|_| "http://127.0.0.1:9091/transmission/rpc".to_string());
+            let session_id = self.session_id.lock().unwrap().clone();
+
+            let client = match policy {
+                RpcPolicy::Mutation => &self.mutation_client,
+                _ => &self.read_client,
             };
-            for &wait_ms in wait_delays {
-                if wait_ms > 0 {
-                    std::thread::sleep(Duration::from_millis(wait_ms));
-                }
-                let session_id = self.session_id.lock().unwrap().clone();
-                let url = self
-                    .rpc_url
-                    .read()
-                    .map(|g| g.clone())
-                    .unwrap_or_else(|_| "http://127.0.0.1:9091/transmission/rpc".to_string());
-                let mut retry_req = self.client.post(&url).json(&payload);
-                if let Some(ref sid) = session_id {
-                    retry_req = retry_req.header("X-Transmission-Session-Id", sid);
-                }
-                if let Some(ref auth) = self.auth_header {
-                    retry_req = retry_req.header("Authorization", auth);
-                }
-                match retry_req.send() {
-                    Ok(r) => {
-                        resp = Some(r);
-                        break;
-                    }
-                    Err(e) => {
-                        if e.is_timeout() {
-                            last_err = format!("Transmission RPC timeout: {e}");
-                        } else {
-                            last_err = format!("Transmission RPC connection error: {e}");
+
+            let mut req = client.post(&url).json(&payload).timeout(remaining);
+            if let Some(ref sid) = session_id {
+                req = req.header("X-Transmission-Session-Id", sid);
+            }
+            if let Some(ref auth) = self.auth_header {
+                req = req.header("Authorization", auth);
+            }
+
+            let resp = match req.send() {
+                Ok(r) => r,
+                Err(e) => {
+                    // Retry only on connection establishment failure within remaining budget
+                    if e.is_connect() && connect_retries < policy.max_connect_retries() {
+                        connect_retries += 1;
+                        let delay = policy.retry_delay();
+                        let rem_after_delay =
+                            deadline.saturating_duration_since(std::time::Instant::now());
+                        if rem_after_delay > delay {
+                            std::thread::sleep(delay);
+                            continue;
                         }
                     }
+                    // Response timeout (e.is_timeout()) or retries exhausted: do NOT retry
+                    return Err(format!("Transmission RPC connection error: {e}"));
                 }
-            }
-            let resp = match resp {
-                Some(r) => r,
-                None => return Err(last_err),
             };
 
             // Handle 409 Conflict CSRF token handshake
@@ -568,8 +613,10 @@ impl TransmissionRpcClient {
                 if let Some(header_val) = resp.headers().get("X-Transmission-Session-Id") {
                     if let Ok(new_sid) = header_val.to_str() {
                         *self.session_id.lock().unwrap() = Some(new_sid.to_string());
-                        if attempt == 0 {
-                            continue; // Retry once with the new CSRF token
+                        if !csrf_retried {
+                            csrf_retried = true;
+                            // Replay once within same budget without resetting deadline
+                            continue;
                         }
                     }
                 }
@@ -600,21 +647,33 @@ impl TransmissionRpcClient {
                 .cloned()
                 .unwrap_or_else(|| json!({})));
         }
+    }
 
-        Err("Transmission RPC request failed after retry".to_string())
+    /// Legacy convenience wrapper defaulting to Mutation policy.
+    pub fn request(&self, method: &str, arguments: Option<Value>) -> Result<Value, String> {
+        self.request_with_policy(method, arguments, RpcPolicy::Mutation)
+    }
+
+    /// RPC call handler without transport retry for non-idempotent or destructive calls.
+    pub fn request_no_retry(
+        &self,
+        method: &str,
+        arguments: Option<Value>,
+    ) -> Result<Value, String> {
+        self.request_with_policy(method, arguments, RpcPolicy::Mutation)
     }
 
     pub fn session_get(&self) -> Result<Value, String> {
-        self.request("session-get", None)
+        self.request_with_policy("session-get", None, RpcPolicy::BackgroundLocal)
     }
 
     pub fn session_set(&self, args: Value) -> Result<(), String> {
-        self.request("session-set", Some(args))?;
+        self.request_with_policy("session-set", Some(args), RpcPolicy::Mutation)?;
         Ok(())
     }
 
     pub fn session_stats(&self) -> Result<Value, String> {
-        self.request("session-stats", None)
+        self.request_with_policy("session-stats", None, RpcPolicy::BackgroundLocal)
     }
 
     /// Test the peer port with an optional address family. Transmission 4.1.3
@@ -627,7 +686,7 @@ impl TransmissionRpcClient {
             let args = proto
                 .map(|p| json!({ "ip_protocol": p }))
                 .unwrap_or_else(|| json!({}));
-            match self.request("port-test", Some(args)) {
+            match self.request_with_policy("port-test", Some(args), RpcPolicy::InteractiveLocal) {
                 Ok(res) => Ok(parse_port_test_result(&res)),
                 // Stock Transmission 4.1.3 (Windows MSI) returns "No Response (0)"
                 // when its port-test probe gets no reply. That is NOT a definitive
@@ -640,7 +699,11 @@ impl TransmissionRpcClient {
                 // Some stock builds also reject the ip_protocol parameter
                 // outright. Retry without it so we still get a verdict.
                 Err(_) if proto.is_some() => {
-                    let res = self.request("port-test", Some(json!({})))?;
+                    let res = self.request_with_policy(
+                        "port-test",
+                        Some(json!({})),
+                        RpcPolicy::InteractiveLocal,
+                    )?;
                     Ok(parse_port_test_result(&res))
                 }
                 Err(e) => Err(e),
@@ -660,15 +723,33 @@ impl TransmissionRpcClient {
         // so we still get a verdict when possible.
         try_with(None)
     }
+
     /// Strict single-family port test: the verdict is `None` unless the daemon
     /// answered the explicitly requested address family with a boolean.
     pub fn port_test_family(&self, ip_protocol: &str) -> Option<bool> {
-        self.request("port-test", Some(json!({ "ip_protocol": ip_protocol })))
-            .ok()
-            .and_then(|res| parse_port_test_result(&res))
+        self.request_with_policy(
+            "port-test",
+            Some(json!({ "ip_protocol": ip_protocol })),
+            RpcPolicy::InteractiveLocal,
+        )
+        .ok()
+        .and_then(|res| parse_port_test_result(&res))
     }
 
     pub fn torrent_get(&self, ids: Option<Vec<Value>>) -> Result<Vec<Value>, String> {
+        let policy = if ids.is_some() {
+            RpcPolicy::InteractiveLocal
+        } else {
+            RpcPolicy::BackgroundLocal
+        };
+        self.torrent_get_with_policy(ids, policy)
+    }
+
+    pub fn torrent_get_with_policy(
+        &self,
+        ids: Option<Vec<Value>>,
+        policy: RpcPolicy,
+    ) -> Result<Vec<Value>, String> {
         let fields = if ids.is_some() {
             vec![
                 "id",
@@ -759,7 +840,25 @@ impl TransmissionRpcClient {
             args["ids"] = json!(id_list);
         }
 
-        let res = self.request("torrent-get", Some(args))?;
+        let res = self.request_with_policy("torrent-get", Some(args), policy)?;
+        let torrents = res
+            .get("torrents")
+            .and_then(|t| t.as_array())
+            .cloned()
+            .unwrap_or_default();
+        Ok(torrents)
+    }
+
+    /// Narrow peer RPC helper: requests only fields required for PeerTelemetry conversion and identity.
+    /// Excludes heavy files and fileStats arrays to prevent payload explosion and JSON decode latency.
+    pub fn torrent_get_peers(&self, id: &str) -> Result<Vec<Value>, String> {
+        let fields = vec!["id", "hashString", "peers", "peerStats"];
+        let args = json!({
+            "fields": fields,
+            "ids": [rpc_id(id)],
+        });
+        let res =
+            self.request_with_policy("torrent-get", Some(args), RpcPolicy::InteractiveLocal)?;
         let torrents = res
             .get("torrents")
             .and_then(|t| t.as_array())
@@ -992,7 +1091,11 @@ impl TransmissionRpcClient {
     /// Fetch only the peer arrays for all torrents, avoiding the large file
     /// and tracker fields included by `torrent_get(None)`.
     pub fn torrent_peers_all(&self) -> Result<Vec<Value>, String> {
-        let res = self.request("torrent-get", Some(json!({ "fields": ["id", "peers"] })))?;
+        let res = self.request_with_policy(
+            "torrent-get",
+            Some(json!({ "fields": ["id", "peers"] })),
+            RpcPolicy::BackgroundLocal,
+        )?;
         Ok(res
             .get("torrents")
             .and_then(Value::as_array)
@@ -1353,6 +1456,38 @@ pub fn run_librqbit_migration(
     let _ = db.set_setting("transmission_migration_completed", "true");
 }
 
+/// Ports to test, in order. A user-chosen port is tested alone; otherwise the
+/// automatic search tries a few nearby ports after the configured one.
+fn negotiation_candidates(configured: u16, user_chosen: bool) -> Vec<u16> {
+    let mut candidates = vec![configured];
+    if !user_chosen {
+        for delta in [1u32, 2, 3, 5, 11] {
+            if let Ok(p) = u16::try_from(configured as u32 + delta) {
+                candidates.push(p);
+            }
+        }
+    }
+    candidates
+}
+
+/// The port to push to the live daemon, or None when it already listens there
+/// (or the setting is not a usable port).
+fn peer_port_to_apply(live: Option<u64>, desired: u16) -> Option<u16> {
+    if desired == 0 || live == Some(desired as u64) {
+        None
+    } else {
+        Some(desired)
+    }
+}
+
+/// A port test run is stale when the stored port is no longer the one it was
+/// started for (the user applied another port meanwhile). The live session was
+/// last set to the port being tested; this is the port it must be put back on,
+/// or None when it is already there.
+fn live_port_after_stale_run(tested: u16, current: u16) -> Option<u16> {
+    (tested != current).then_some(current)
+}
+
 /// Owner directive: try different peer ports until one is found externally
 /// reachable. Each candidate is applied live (`session-set` "peer-port", the
 /// daemon rebinds) and tested with Transmission's own external port test.
@@ -1366,17 +1501,25 @@ fn negotiate_reachable_port(
     engine_dir: &Path,
     configured: u16,
 ) {
-    let mut candidates: Vec<u16> = vec![configured];
-    for delta in [1u32, 2, 3, 5, 11] {
-        if let Ok(p) = u16::try_from(configured as u32 + delta) {
-            candidates.push(p);
-        }
-    }
+    // A port the user chose in Settings is only tested, never replaced: the
+    // router forward they set up points at that port.
+    let user_chosen = crate::commands::settings::listening_port_is_user_chosen(db);
+    let candidates = negotiation_candidates(configured, user_chosen);
 
     let mut tested_ports = Vec::new();
     let mut every_test_was_definitively_closed = true;
 
     for (i, &port) in candidates.iter().enumerate() {
+        // The user may change the port while the (slow) tests run. Then this
+        // run is stale: put the live session on the current port and stop.
+        let current = crate::commands::settings::configured_listening_port(db);
+        if current != configured {
+            info!("[port] port changed to {current} while testing {configured}; stopping the stale port test");
+            if i > 0 {
+                let _ = rpc.session_set(json!({ "peer-port": current }));
+            }
+            return;
+        }
         if i > 0 {
             if let Err(e) = rpc.session_set(json!({ "peer-port": port })) {
                 warn!("[port] candidate {port}: session-set failed: {e}");
@@ -1397,6 +1540,15 @@ fn negotiate_reachable_port(
         match verdict {
             Ok(Some(true)) => {
                 info!("[port] negotiated: peer port {port} is externally reachable");
+                let current = crate::commands::settings::configured_listening_port(db);
+                if user_chosen && port != configured || current != configured {
+                    // never overwrite a port the user chose or just applied, and
+                    // do not leave the live session on the candidate just tested
+                    if let Some(back) = live_port_after_stale_run(port, current) {
+                        let _ = rpc.session_set(json!({ "peer-port": back }));
+                    }
+                    return;
+                }
                 persist_negotiated_port(db, engine_dir, port);
                 return;
             }
@@ -1422,10 +1574,21 @@ fn negotiate_reachable_port(
     // silent drift that leaves the router's manual forward pointing at a
     // port nobody listens on. Next launch rebinds correctly anyway, but the
     // running session should not spend its whole lifetime on the wrong port.
-    if let Err(e) = rpc.session_set(json!({ "peer-port": configured })) {
-        warn!("[port] failed to restore configured port {configured} on the live session: {e}");
-    } else {
-        info!("[port] live session restored to configured port {configured}");
+    // The current stored port, not the value captured at startup: a port the
+    // user applied during the test must never be overwritten with a stale one.
+    let restore_to = crate::commands::settings::configured_listening_port(db);
+    if candidates.len() > 1 {
+        if let Err(e) = rpc.session_set(json!({ "peer-port": restore_to })) {
+            warn!("[port] failed to restore configured port {restore_to} on the live session: {e}");
+        } else {
+            info!("[port] live session restored to configured port {restore_to}");
+        }
+    }
+    if restore_to != configured {
+        // The user applied another port during the last test: a verdict about
+        // the old port would show a wrong "port forward needed" dialog.
+        info!("[port] port changed to {restore_to} during the test; dropping the stale verdict for {configured}");
+        return;
     }
 
     let status = if every_test_was_definitively_closed {
@@ -1505,6 +1668,55 @@ fn persist_negotiated_port(db: &Arc<Database>, engine_dir: &Path, port: u16) {
                 let _ = std::fs::write(&tmp, &content).and_then(|()| std::fs::rename(&tmp, &sp));
             }
         }
+    }
+}
+
+/// ASI-38: after a rename, update the torrent's metadata entry found by its
+/// lowercase info hash (NOT the numeric engine id the old code used) and
+/// persist it. The list renders `display_title` when no user override is set,
+/// so this is the field the rename must write. Returns whether an entry was
+/// found and updated.
+fn apply_rename_to_metadata(
+    first_torrent: Option<&serde_json::Value>,
+    cache: &Mutex<HashMap<String, TorrentDbMetadata>>,
+    db: &Database,
+    new_name: &str,
+) -> bool {
+    let Some(info_hash) = first_torrent
+        .and_then(|t| t.get("hashString"))
+        .and_then(|h| h.as_str())
+        .map(|h| h.to_lowercase())
+        .filter(|h| h.len() == 40)
+    else {
+        return false;
+    };
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(meta) = guard.get_mut(&info_hash) else {
+        return false;
+    };
+    meta.display_title = Some(new_name.to_string());
+    let _ = db.upsert_torrent_metadata(meta);
+    true
+}
+
+/// ASI-38: the list title is the first non-empty value after trimming among
+/// the user override, the provider title and the engine name. When all are
+/// empty it renders as "Unnamed torrent" plus the first 8 characters of the
+/// info hash when known, so an empty string never reaches the screen.
+fn resolve_display_title(
+    user_display_title: Option<&str>,
+    display_title: Option<&str>,
+    engine_name: &str,
+    info_hash: &str,
+) -> String {
+    for candidate in [user_display_title, display_title, Some(engine_name)] {
+        if let Some(title) = candidate.map(str::trim).filter(|t| !t.is_empty()) {
+            return title.to_string();
+        }
+    }
+    match info_hash.get(..8) {
+        Some(short) if !short.is_empty() => format!("Unnamed torrent {short}"),
+        _ => "Unnamed torrent".to_string(),
     }
 }
 
@@ -2928,10 +3140,12 @@ impl TransmissionTorrentEngine {
         let is_racing_applied = is_downloading && racing_now;
         let racing_mode = Some(is_racing_applied);
 
-        let display_name = meta
-            .and_then(|m| m.user_display_title.clone())
-            .or_else(|| meta.and_then(|m| m.display_title.clone()))
-            .unwrap_or_else(|| name.clone());
+        let display_name = resolve_display_title(
+            meta.and_then(|m| m.user_display_title.as_deref()),
+            meta.and_then(|m| m.display_title.as_deref()),
+            &name,
+            &info_hash,
+        );
 
         let poster_url = meta.and_then(|m| m.poster_path.clone());
 
@@ -3165,114 +3379,21 @@ impl TorrentEngine for TransmissionTorrentEngine {
     }
 
     fn add_torrent(&self, source: &str, download_dir: Option<&str>) -> Result<String, String> {
-        if self.kill_switch_active.load(Ordering::SeqCst) {
-            return Err("Cannot add torrent while VPN Kill Switch is active".to_string());
-        }
-
-        let trimmed = source.trim();
-        let lower = trimmed.to_ascii_lowercase();
-
-        if lower.starts_with("adc:") {
-            let torrent_id = crate::commands::adc_download::parse_adc_uri(&lower)?;
-            let bytes =
-                crate::commands::adc_download::fetch_adc_torrent_bytes_sync(torrent_id, &self.db)?;
-            return self.add_torrent_from_bytes(&bytes, download_dir);
-        }
-
-        // 1. Check if source is base64 encoded
-        let b64_candidate = if lower.starts_with("data:") {
-            lower.find(";base64,").map(|idx| &trimmed[idx + 8..])
-        } else if lower.starts_with("base64:") {
-            Some(&trimmed["base64:".len()..])
-        } else if !lower.starts_with("magnet:")
-            && !lower.starts_with("http://")
-            && !lower.starts_with("https://")
-            && !trimmed.contains('/')
-            && !trimmed.contains('\\')
-            && trimmed.len() > 100
-        {
-            Some(trimmed)
-        } else {
-            None
-        };
-
-        if let Some(b64) = b64_candidate {
-            if let Ok(decoded) = crate::utils::paths::decode_base64_data(b64) {
-                return self.add_torrent_from_bytes(&decoded, download_dir);
-            }
-        }
-
-        // 2. Check if source is a local file path
-        if !lower.starts_with("magnet:")
-            && !lower.starts_with("http://")
-            && !lower.starts_with("https://")
-        {
-            let norm_path = crate::utils::paths::normalize_source_path(trimmed);
-            if norm_path.is_file() {
-                if let Ok(bytes) = std::fs::read(&norm_path) {
-                    return self.add_torrent_from_bytes(&bytes, download_dir);
-                }
-            }
-
-            // Check if trimmed is relative to user's Downloads directory
-            if let Some(dl_dir) = dirs::download_dir() {
-                let candidate = dl_dir.join(trimmed);
-                if candidate.is_file() {
-                    if let Ok(bytes) = std::fs::read(&candidate) {
-                        return self.add_torrent_from_bytes(&bytes, download_dir);
-                    }
-                }
-            }
-
-            // Check if trimmed is relative to the target download_dir
-            if let Some(dir) = download_dir {
-                let candidate = std::path::Path::new(dir).join(trimmed);
-                if candidate.is_file() {
-                    if let Ok(bytes) = std::fs::read(&candidate) {
-                        return self.add_torrent_from_bytes(&bytes, download_dir);
-                    }
-                }
-            }
-
-            // If it is not a URL and not a found file on disk, return an explicit error
-            // instead of sending an unresolvable bare filename to Transmission RPC that
-            // triggers "Transmission RPC call 'torrent-add' failed: unrecognized info".
-            return Err(format!(
-                "Torrent file not found: '{}'. Please select or drag the .torrent file again.",
-                trimmed
-            ));
-        }
-
-        // 3. Magnet or HTTP(S) URL
-        let dest = normalize_download_dir(download_dir)?;
-        let do_not_start = self
-            .db
-            .get_setting("user_settings_json")
-            .ok()
-            .flatten()
-            .and_then(|raw| {
-                serde_json::from_str::<crate::commands::settings::UserSettings>(&raw).ok()
-            })
-            .map(|s| s.do_not_start_automatically)
-            .unwrap_or(false);
-
-        let mut args = json!({
-            "filename": trimmed,
-            "paused": do_not_start
-        });
-        if let Some(ref d) = dest {
-            args["download-dir"] = json!(d);
-        }
-
-        let (hash, duplicate) = self.rpc_client.torrent_add_ex(args)?;
-        // Re-adding a torrent Transmission already has must not rewrite it.
-        if !duplicate {
-            self.apply_racing_mode_on_add(&hash);
-        }
-        info!("Added torrent {hash} via Transmission sidecar (active download)");
-        Ok(hash)
+        add_torrent_impl(self, source, download_dir, false)
     }
 
+    /// F-2 staged add: same resolution as add_torrent but the torrent is
+    /// added PAUSED (the "paused" field of the existing torrent-add RPC, the
+    /// same field the do-not-start setting already uses — no new RPC method,
+    /// no daemon-side change). The staged rename/selection apply and the
+    /// start happen afterwards from commands::torrent::add_torrent_staged.
+    fn add_torrent_paused(
+        &self,
+        source: &str,
+        download_dir: Option<&str>,
+    ) -> Result<String, String> {
+        add_torrent_impl(self, source, download_dir, true)
+    }
     fn add_torrent_from_bytes(
         &self,
         bytes: &[u8],
@@ -3690,12 +3811,11 @@ impl TorrentEngine for TransmissionTorrentEngine {
         self.rpc_client
             .torrent_rename_path(id, current_name, new_name)?;
 
-        if let Ok(mut cache) = self.metadata_cache.lock() {
-            if let Some(meta) = cache.get_mut(id) {
-                meta.display_title = Some(new_name.to_string());
-                let _ = self.db.upsert_torrent_metadata(meta);
-            }
-        }
+        // ASI-38: the metadata cache is keyed by lowercase info_hash, not the
+        // numeric torrent id, so the lookup by `id` missed for every numeric id
+        // and the list kept showing the stale (possibly empty) metadata title
+        // after a rename.
+        apply_rename_to_metadata(torrents.first(), &self.metadata_cache, &self.db, new_name);
         Ok(())
     }
 
@@ -3945,9 +4065,13 @@ impl TorrentEngine for TransmissionTorrentEngine {
         const EMA_ALPHA: f64 = 0.3; // smoothing factor — 30% new sample, 70% history
         const MIN_OBSERVATIONS_FOR_STABILITY: u32 = 3;
 
-        let mut torrents = self.rpc_client.torrent_get(Some(vec![rpc_id(id)]))?;
+        // Narrow peer RPC: fetches only peers & peerStats without heavy files or fileStats
+        let mut torrents = self.rpc_client.torrent_get_peers(id)?;
         if torrents.is_empty() {
-            if let Ok(all) = self.rpc_client.torrent_get(None) {
+            if let Ok(all) = self
+                .rpc_client
+                .torrent_get_with_policy(None, RpcPolicy::InteractiveLocal)
+            {
                 if let Some(matched) = all.into_iter().find(|t| {
                     t.get("hashString")
                         .and_then(|h| h.as_str())
@@ -3959,7 +4083,7 @@ impl TorrentEngine for TransmissionTorrentEngine {
                             .unwrap_or(false)
                 }) {
                     if let Some(real_id) = matched.get("id").and_then(|v| v.as_i64()) {
-                        torrents = self.rpc_client.torrent_get(Some(vec![json!(real_id)]))?;
+                        torrents = self.rpc_client.torrent_get_peers(&real_id.to_string())?;
                     }
                 }
             }
@@ -4335,6 +4459,7 @@ impl TorrentEngine for TransmissionTorrentEngine {
         let sp = self.config_dir.join("settings.json");
         if let Ok(raw) = std::fs::read_to_string(&sp) {
             if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                v["peer-port"] = json!(settings.listening_port);
                 v["peer-limit-per-torrent"] = json!(peer_per_torrent);
                 v["peer-limit-global"] = json!(peer_global);
                 v["upload-slots-per-torrent"] = json!(unchoke_slots);
@@ -4419,6 +4544,20 @@ impl TorrentEngine for TransmissionTorrentEngine {
             "script-torrent-done-enabled":   script_enabled,
             "script-torrent-done-filename":  settings.external_program_command,
         }))?;
+
+        // 2b. The incoming port reaches the running daemon too (it used to be
+        // read only at spawn, so a changed port needed a restart). Only pushed
+        // when it differs from the live port, so ordinary saves never rebind.
+        let live_port = self
+            .rpc_client
+            .session_get()
+            .ok()
+            .and_then(|s| s.get("peer-port").and_then(|p| p.as_u64()));
+        if let Some(port) = peer_port_to_apply(live_port, settings.listening_port) {
+            if let Err(e) = self.rpc_client.session_set(json!({ "peer-port": port })) {
+                warn!("[port] could not apply listening port {port} to the live engine: {e}");
+            }
+        }
 
         info!(
             "[settings] session applied — racing={} peers_per_torrent={} global_peers={} \
@@ -4666,9 +4805,203 @@ fn parse_port_test_result(arguments: &Value) -> Option<bool> {
     arguments.get("port-is-open").and_then(Value::as_bool)
 }
 
+fn add_torrent_impl(
+    engine: &TransmissionTorrentEngine,
+    source: &str,
+    download_dir: Option<&str>,
+    force_paused: bool,
+) -> Result<String, String> {
+    if engine.kill_switch_active.load(Ordering::SeqCst) {
+        return Err("Cannot add torrent while VPN Kill Switch is active".to_string());
+    }
+
+    let trimmed = source.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let from_bytes = |bytes: &[u8]| -> Result<String, String> {
+        if force_paused {
+            engine.add_torrent_from_bytes_paused(bytes, download_dir)
+        } else {
+            engine.add_torrent_from_bytes(bytes, download_dir)
+        }
+    };
+
+    if lower.starts_with("adc:") {
+        let torrent_id = crate::commands::adc_download::parse_adc_uri(&lower)?;
+        let bytes =
+            crate::commands::adc_download::fetch_adc_torrent_bytes_sync(torrent_id, &engine.db)?;
+        return from_bytes(&bytes);
+    }
+
+    // 1. Check if source is base64 encoded
+    let b64_candidate = if lower.starts_with("data:") {
+        lower.find(";base64,").map(|idx| &trimmed[idx + 8..])
+    } else if lower.starts_with("base64:") {
+        Some(&trimmed["base64:".len()..])
+    } else if !lower.starts_with("magnet:")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("https://")
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && trimmed.len() > 100
+    {
+        Some(trimmed)
+    } else {
+        None
+    };
+
+    if let Some(b64) = b64_candidate {
+        if let Ok(decoded) = crate::utils::paths::decode_base64_data(b64) {
+            return from_bytes(&decoded);
+        }
+    }
+
+    // 2. Check if source is a local file path
+    if !lower.starts_with("magnet:")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("https://")
+    {
+        let norm_path = crate::utils::paths::normalize_source_path(trimmed);
+        if norm_path.is_file() {
+            if let Ok(bytes) = std::fs::read(&norm_path) {
+                return from_bytes(&bytes);
+            }
+        }
+
+        // Check if trimmed is relative to user's Downloads directory
+        if let Some(dl_dir) = dirs::download_dir() {
+            let candidate = dl_dir.join(trimmed);
+            if candidate.is_file() {
+                if let Ok(bytes) = std::fs::read(&candidate) {
+                    return from_bytes(&bytes);
+                }
+            }
+        }
+
+        // Check if trimmed is relative to the target download_dir
+        if let Some(dir) = download_dir {
+            let candidate = std::path::Path::new(dir).join(trimmed);
+            if candidate.is_file() {
+                if let Ok(bytes) = std::fs::read(&candidate) {
+                    return from_bytes(&bytes);
+                }
+            }
+        }
+
+        // If it is not a URL and not a found file on disk, return an explicit error
+        // instead of sending an unresolvable bare filename to Transmission RPC that
+        // triggers "Transmission RPC call 'torrent-add' failed: unrecognized info".
+        return Err(format!(
+            "Torrent file not found: '{}'. Please select or drag the .torrent file again.",
+            trimmed
+        ));
+    }
+
+    // 3. Magnet or HTTP(S) URL
+    let dest = normalize_download_dir(download_dir)?;
+    let do_not_start = engine
+        .db
+        .get_setting("user_settings_json")
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<crate::commands::settings::UserSettings>(&raw).ok())
+        .map(|s| s.do_not_start_automatically)
+        .unwrap_or(false);
+
+    let mut args = json!({
+        "filename": trimmed,
+        "paused": force_paused || do_not_start
+    });
+    if let Some(ref d) = dest {
+        args["download-dir"] = json!(d);
+    }
+
+    let (hash, duplicate) = engine.rpc_client.torrent_add_ex(args)?;
+    // Re-adding a torrent Transmission already has must not rewrite it.
+    if !duplicate {
+        engine.apply_racing_mode_on_add(&hash);
+    }
+    info!("Added torrent {hash} via Transmission sidecar (active download)");
+    Ok(hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_updates_metadata_by_info_hash_not_numeric_id() {
+        let db = crate::db::Database::new(std::path::Path::new(":memory:")).expect("db");
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        db.set_user_display_title(hash, "Old", true).unwrap();
+        // Unlock: an unlocked provider title is the case a rename must fix
+        // (a locked user override intentionally wins over the rename).
+        db.reset_user_display_title(hash).unwrap();
+        let meta = db.get_torrent_metadata(hash).unwrap().unwrap();
+        let cache = Mutex::new(HashMap::from([(hash.to_string(), meta)]));
+
+        // The engine reply: numeric id 5, hash uppercased.
+        let torrents = [json!({
+            "id": 5,
+            "hashString": "0123456789ABCDEF0123456789ABCDEF01234567",
+            "name": "Old Name"
+        })];
+        let updated = apply_rename_to_metadata(torrents.first(), &cache, &db, "New Name");
+        assert!(updated, "the metadata entry must be found by info hash");
+        let stored = db.get_torrent_metadata(hash).unwrap().unwrap();
+        assert_eq!(
+            stored.display_title.as_deref(),
+            Some("New Name"),
+            "the rename must reach the field the list renders"
+        );
+
+        // A torrent without a metadata row must not create one, and a reply
+        // without a usable hash must not match anything.
+        let other = [json!({ "id": 6, "hashString": "f".repeat(40) })];
+        assert!(!apply_rename_to_metadata(other.first(), &cache, &db, "N"));
+        let nohash = [json!({ "id": 7 })];
+        assert!(!apply_rename_to_metadata(nohash.first(), &cache, &db, "N"));
+    }
+
+    #[test]
+    fn display_title_prefers_first_non_empty_and_never_renders_empty() {
+        // ASI-38: first non-empty after trimming among user override,
+        // provider title and engine name.
+        assert_eq!(
+            resolve_display_title(Some("  User  "), Some("Provider"), "Engine", "h"),
+            "User"
+        );
+        assert_eq!(
+            resolve_display_title(Some("   "), Some(" Provider "), "Engine", "h"),
+            "Provider"
+        );
+        assert_eq!(
+            resolve_display_title(None, Some(""), " Engine ", "h"),
+            "Engine"
+        );
+        // The Gantz Remux screenshot case: empty stored override and provider
+        // title must never shadow a non-empty engine name.
+        assert_eq!(
+            resolve_display_title(Some(""), Some(""), "Gantz Remux", "h"),
+            "Gantz Remux"
+        );
+    }
+
+    #[test]
+    fn display_title_all_empty_renders_unnamed_with_hash_prefix() {
+        assert_eq!(
+            resolve_display_title(None, None, "", "0123456789abcdef"),
+            "Unnamed torrent 01234567"
+        );
+        assert_eq!(
+            resolve_display_title(Some(" "), Some("  "), "   ", "0123456789abcdef"),
+            "Unnamed torrent 01234567"
+        );
+        assert_eq!(resolve_display_title(None, None, "", ""), "Unnamed torrent");
+        assert_eq!(
+            resolve_display_title(None, None, "", "abc"),
+            "Unnamed torrent"
+        );
+    }
 
     #[test]
     fn port_test_parser_preserves_missing_and_malformed_results_as_unknown() {
@@ -4968,6 +5301,44 @@ mod tests {
         assert_eq!(
             apply_address_family_preference("", "0.0.0.0", "::"),
             ("0.0.0.0".to_string(), "::".to_string())
+        );
+    }
+
+    #[test]
+    fn user_chosen_port_is_tested_alone_and_the_search_stays_for_default_users() {
+        assert_eq!(negotiation_candidates(52000, true), vec![52000]);
+        assert_eq!(
+            negotiation_candidates(41413, false),
+            vec![41413, 41414, 41415, 41416, 41418, 41424]
+        );
+        assert_eq!(negotiation_candidates(65535, false), vec![65535]);
+    }
+
+    #[test]
+    fn a_stale_port_test_puts_the_live_session_back_on_the_current_port() {
+        // Tested candidate 41414 while the user applied 52000 meanwhile.
+        assert_eq!(live_port_after_stale_run(41414, 52000), Some(52000));
+        // Nothing to correct when the tested port is the current one.
+        assert_eq!(live_port_after_stale_run(52000, 52000), None);
+    }
+
+    #[test]
+    fn live_port_is_pushed_only_when_it_differs() {
+        assert_eq!(peer_port_to_apply(Some(41413), 52000), Some(52000));
+        assert_eq!(
+            peer_port_to_apply(None, 52000),
+            Some(52000),
+            "unknown live port: set it"
+        );
+        assert_eq!(
+            peer_port_to_apply(Some(52000), 52000),
+            None,
+            "no needless rebind"
+        );
+        assert_eq!(
+            peer_port_to_apply(Some(41413), 0),
+            None,
+            "0 is never applied"
         );
     }
 

@@ -9,12 +9,14 @@ concurrency:
 
 jobs:
   build-windows:
+    # This job signs with the production updater key, so a dispatch from any
+    # other ref (a branch whose workflow file was edited) must not run it.
+    if: github.ref == 'refs/heads/release/0.2.9-rc' || github.ref == 'refs/heads/main'
     permissions:
-      contents: write
+      contents: read
     env:
       WINDOWS_SIGN_PROVIDER: 'none'
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # The updater key is set only on the build step that signs the installer.
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -85,6 +87,9 @@ jobs:
           grep '^version' src-tauri/Cargo.toml
 
       - name: Build Tauri Application with test-updater feature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --features test-updater
 
       - name: Prepare and Cryptographically Verify Named Artifacts
@@ -113,27 +118,17 @@ jobs:
           "$hash  $targetName" | Out-File -FilePath "artifacts\$targetName.sha256" -Encoding utf8
           Write-Host "SUCCESS: Built and verified $targetName ($($exe.Length) bytes, SHA256: $hash)"
 
+      # Workflow artifact only. These installers carry rewritten tracked version
+      # files and the test-updater feature, and are signed with the updater key,
+      # so they must never be uploaded to a release.
+      - name: Mark as non-release test build
+        shell: bash
+        run: |
+          echo "NOT A RELEASE ASSET. Updater test build v${{ matrix.version }} of ${{ github.sha }}: tracked version files rewritten, built with --features test-updater, no -clean build ID. Never upload to a release or reference from latest.json." > artifacts/NOT-A-RELEASE-ASSET.txt
+
       - name: Upload Artifacts to Run
         uses: actions/upload-artifact@v4
         with:
-          name: Nebulae-Windows-v${{ matrix.version }}
+          name: NOT-A-RELEASE-Nebulae-Windows-v${{ matrix.version }}
           path: artifacts/*
-
-      - name: Attach Artifacts to Draft Release test-builds
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          uploaded=false
-          for attempt in 1 2 3 4 5; do
-            if gh release upload test-builds artifacts/* --clobber; then
-              uploaded=true
-              break
-            fi
-            echo "upload attempt $attempt failed; retrying in 15s"
-            sleep 15
-          done
-          if [ "$uploaded" != true ]; then
-            echo "ERROR: could not attach assets to draft release"
-            exit 1
-          fi
+          if-no-files-found: error

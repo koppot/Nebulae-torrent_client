@@ -178,13 +178,22 @@ pub fn set_torrent_poster(
 }
 
 /// Retrieve the persisted poster path or URL for a torrent.
+/// 0.2.9-rc (W-5): moved off the main thread — Task 5 §7 measured this command
+/// taking 1.3–3.0 s on the rev3 session start, and a synchronous Tauri command
+/// runs on the main thread, so the DB-lock wait blocked the UI. The DB wait
+/// now happens on a worker thread.
 #[tauri::command]
-pub fn get_torrent_poster(
+pub async fn get_torrent_poster(
     info_hash: String,
     db: State<'_, Arc<Database>>,
 ) -> Result<Option<String>, String> {
-    db.get_torrent_poster(&info_hash)
-        .map_err(|e| format!("get_torrent_poster: {e}"))
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db.get_torrent_poster(&info_hash)
+            .map_err(|e| format!("get_torrent_poster: {e}"))
+    })
+    .await
+    .map_err(|e| format!("get_torrent_poster: join error: {e}"))?
 }
 
 /// Unified metadata and poster saving command supporting Downloaded (info-hash)
@@ -205,7 +214,11 @@ pub fn save_media_metadata_and_poster(
     if is_hash {
         let hash = clean.to_lowercase();
         let _ = db.set_user_display_title(&hash, &title, true);
-        let _ = db.set_media_provider(&hash, &provider, &provider_id);
+        // ASI-38: a title-only save (no provider result selected) arrives as
+        // provider "custom" and must not write provider attribution.
+        if provider != "custom" {
+            let _ = db.set_media_provider(&hash, &provider, &provider_id);
+        }
         if let Some(ref p) = poster_url {
             let _ = db.set_torrent_poster(&hash, p);
         }
@@ -224,7 +237,10 @@ pub fn save_media_metadata_and_poster(
                 if let Some(ref sp) = m.save_path {
                     if sp == clean || clean.starts_with(sp) {
                         let _ = db.set_user_display_title(&h, &title, true);
-                        let _ = db.set_media_provider(&h, &provider, &provider_id);
+                        // Title-only save (provider "custom"): no attribution.
+                        if provider != "custom" {
+                            let _ = db.set_media_provider(&h, &provider, &provider_id);
+                        }
                         if let Some(ref p) = poster_url {
                             let _ = db.set_torrent_poster(&h, p);
                         }

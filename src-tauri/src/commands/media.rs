@@ -776,6 +776,10 @@ pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
     tracing::info!("[lifecycle-diag] stop_session: session_gen={gen} (session teardown)");
     // Reset poll diagnostic tracker for fresh session
     *poison(&state.last_logged_poll_state) = None;
+    *poison(&state.last_length_fallback_log) = None;
+    // Release the disc restream (its media player lives on the shared
+    // instance being torn down).
+    player::disc_restream::stop(state);
     *poison(&state.feature_lock_request) = None;
     // Reset casting state if an active cast was attached
     {
@@ -845,7 +849,12 @@ pub fn stop_session(app: &tauri::AppHandle, state: &PlayerState) -> u64 {
             {
                 // Offload the slow VLC stop+release to a background OS thread.
                 // The Arc<VlcLib> keeps the library alive until teardown finishes.
-                session.close_in_background(std::sync::Arc::clone(lib));
+                // `lib` is a `&Arc<VlcLib>` borrowed from the mutex guard; the
+                // callee moves its Arc into the thread, so it takes its own clone.
+                session.close_in_background(
+                    std::sync::Arc::clone(lib),
+                    std::sync::Arc::clone(&state.teardown_in_flight),
+                );
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -922,6 +931,7 @@ fn start_playback_inner(
     state
         .bypass_menu
         .store(bypass_menu, std::sync::atomic::Ordering::SeqCst);
+    let t_resolve_start = std::time::Instant::now();
     let resolved = if let Some(feature) = explicit_feature {
         // Explicit resume: the caller already resolved the feature file.
         // Treat it as a plain file path so resolve_playback cannot redirect
@@ -948,10 +958,11 @@ fn start_playback_inner(
         match resolve_playback(file_path) {
             Ok(r) => {
                 tracing::info!(
-                    "player_open: resolved '{}' (disc: {}, external: {})",
+                    "player_open: resolved '{}' (disc: {}, external: {}) in {}ms",
                     r.resolved_path,
                     r.is_disc,
-                    r.external
+                    r.external,
+                    t_resolve_start.elapsed().as_millis()
                 );
                 r
             }
@@ -967,12 +978,20 @@ fn start_playback_inner(
 
     match player::ensure_overlay(app) {
         Ok(view) => {
+            let t_overlay_ms = t_start_playback.elapsed().as_millis();
             tracing::info!(
                 "[perf] ensure_overlay: elapsed={}ms view={view:#x}",
-                t_start_playback.elapsed().as_millis()
+                t_overlay_ms
             );
+            let t_load_lib = std::time::Instant::now();
             let lib = match loaded_lib(state) {
-                Ok(l) => l,
+                Ok(l) => {
+                    tracing::info!(
+                        "[perf] loaded_lib: elapsed={}ms",
+                        t_load_lib.elapsed().as_millis()
+                    );
+                    l
+                }
                 Err(e) => {
                     tracing::error!("player_open: libvlc load failed: {e}");
                     return Err(e);
@@ -1022,11 +1041,17 @@ fn start_playback_inner(
                     // HDR: detect UHD / HDR content from disc metadata or file path,
                     // and apply extended-dynamic-range headroom and BT.2100 PQ colorspace
                     // to the VLC-owned video layer (CAOpenGLLayer).
+                    let t_uhd_probe = std::time::Instant::now();
                     let is_uhd_disc = if resolved.is_disc {
                         crate::player::bluray_meta::is_disc_uhd_or_hdr(&resolved.resolved_path)
                     } else {
                         false
                     };
+                    tracing::info!(
+                        "[perf] is_disc_uhd_or_hdr: elapsed={}ms is_uhd={}",
+                        t_uhd_probe.elapsed().as_millis(),
+                        is_uhd_disc
+                    );
                     let is_hdr_file = {
                         let p_lower = resolved.resolved_path.to_ascii_lowercase();
                         p_lower.contains("2160p")
@@ -1036,6 +1061,10 @@ fn start_playback_inner(
                     state.is_hdr.store(
                         is_uhd_disc || is_hdr_file,
                         std::sync::atomic::Ordering::SeqCst,
+                    );
+                    tracing::info!(
+                        "[perf] start_playback_inner total: elapsed={}ms",
+                        t_start_playback.elapsed().as_millis()
                     );
 
                     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1289,6 +1318,7 @@ fn start_playback_inner(
                                     }
                                 };
                                 let watch_started = std::time::Instant::now();
+                                let mut menu_retry_count: u32 = 0;
                                 let mut sleep_ms = progress.next_poll_ms(0);
                                 loop {
                                     std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
@@ -1390,6 +1420,13 @@ fn start_playback_inner(
                                         menu_watch::Decision::Wait => {}
                                         menu_watch::Decision::Reached => {
                                             // Outcome A: authored menu reached and held
+                                            let menu_first_effective = menu_retry_count == 0;
+                                            tracing::info!(
+                                                "[menu-diag] Time from Play to menu visible: {}ms; menu-first effective: {} (retries={})",
+                                                t_ms,
+                                                if menu_first_effective { "YES" } else { "NO" },
+                                                menu_retry_count
+                                            );
                                             tracing::info!(
                                             "[menu-diag] menu watcher (session_gen={menu_gen}): disc reached authored menu at T+{t_ms}ms (held for {}ms) [Outcome A]",
                                             menu_watch::MENU_CONFIRM_MS
@@ -1439,8 +1476,9 @@ fn start_playback_inner(
                                             }
                                         }
                                         menu_watch::Decision::RetryMenu => {
+                                            menu_retry_count += 1;
                                             tracing::info!(
-                                            "[menu-diag] menu watcher (session_gen={menu_gen}): retrying INPUT_NAV_MENU / set_title at T+{t_ms}ms (current title {kind:?})"
+                                            "[menu-diag] menu watcher (session_gen={menu_gen}): retrying INPUT_NAV_MENU / set_title at T+{t_ms}ms (current title {kind:?}, retry #{menu_retry_count})"
                                         );
                                             nav_menu();
                                         }
@@ -2056,6 +2094,27 @@ pub async fn player_open(
     player_open_inner(&app, &state, file_path, resume, None, false).await
 }
 
+/// 0.2.9-rc (Task 4 §13): identifies the most recent open_lock holder so a
+/// slow waiter can log who held it. open_lock is taken only by
+/// player_open_inner, so the id is 0 (none yet) or 1 (player_open); stop_session
+/// does not take the lock. It stays set after release (read as "previous holder").
+pub static OPEN_LOCK_LAST_HOLDER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// How long a new open waits for an in-flight background VLC teardown before
+/// proceeding anyway (B7 0.2.9-rc). Budget covers the worst measured teardown
+/// with margin (37,129 ms on rev2; the typical BD-J stop is 9-20 s). After the
+/// budget the open proceeds and logs that libvlc contention is possible.
+const TEARDOWN_WAIT_BUDGET_MS: u64 = 45_000;
+
+fn open_lock_holder_name(id: u8) -> &'static str {
+    match id {
+        1 => "player_open",
+        2 => "stop_session",
+        3 => "other",
+        _ => "none",
+    }
+}
+
 pub async fn player_open_inner(
     app: &tauri::AppHandle,
     state: &PlayerState,
@@ -2065,15 +2124,64 @@ pub async fn player_open_inner(
     bypass_menu: bool,
 ) -> Result<PlayerOpenResult, String> {
     let t_open_entry = std::time::Instant::now();
-    let _open_guard = state.open_lock.lock().await;
+    // 0.2.9-rc: log the entry line BEFORE acquiring open_lock, so a long wait
+    // is visible as the gap between this line and the "acquired" line instead
+    // of being invisible between two consecutive lines (Task 4 §13).
     tracing::info!(
         "[lifecycle-diag] player_open entry: path='{file_path}' (resume={resume}, bypass_menu={bypass_menu})"
     );
-    tracing::info!(
-        "[perf] open_lock acquired: waited={}ms",
-        t_open_entry.elapsed().as_millis()
-    );
+    let _open_guard = state.open_lock.lock().await;
+    let waited_ms = t_open_entry.elapsed().as_millis();
+    if waited_ms > 500 {
+        tracing::warn!(
+            "[perf] open_lock acquired: waited={}ms (previous holder: {})",
+            waited_ms,
+            open_lock_holder_name(OPEN_LOCK_LAST_HOLDER.load(std::sync::atomic::Ordering::SeqCst))
+        );
+    } else {
+        tracing::info!("[perf] open_lock acquired: waited={}ms", waited_ms);
+    }
+    OPEN_LOCK_LAST_HOLDER.store(1, std::sync::atomic::Ordering::SeqCst);
     stop_session(app, state);
+    // B7 0.2.9-rc: the outgoing session's VLC stop+release may still be
+    // running on a "vlc-teardown" background thread (Windows BD-J stop
+    // measured at 9-20 s, once 37 s). Every session shares ONE libvlc
+    // instance, so calling into libvlc now would block inside libvlc's
+    // object locks until that stop finishes — an invisible wait that looks
+    // exactly like the measured freeze. Wait here instead, off the UI
+    // thread, bounded and logged, so the new session's libvlc calls run
+    // uncontended. macOS/Linux tear down synchronously inside stop_session,
+    // so the counter is 0 there and this loop never waits.
+    let t_teardown_wait = std::time::Instant::now();
+    let mut teardown_wait_logged = false;
+    loop {
+        let in_flight = state
+            .teardown_in_flight
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if in_flight == 0 {
+            break;
+        }
+        let waited = t_teardown_wait.elapsed().as_millis();
+        if waited >= TEARDOWN_WAIT_BUDGET_MS as u128 {
+            tracing::warn!(
+                "[perf] open: teardown wait budget expired at {waited}ms (in flight: {in_flight}); proceeding — libvlc contention possible"
+            );
+            break;
+        }
+        if !teardown_wait_logged {
+            tracing::info!(
+                "[perf] open: waiting for in-flight vlc teardown (in flight: {in_flight})"
+            );
+            teardown_wait_logged = true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if teardown_wait_logged {
+        tracing::info!(
+            "[perf] open: teardown wait finished: elapsed={}ms",
+            t_teardown_wait.elapsed().as_millis()
+        );
+    }
     *poison(&state.current_path) = Some(file_path.clone());
     // An explicit resume must not sit through the disc's first-play flow
     // (FBI warning → menu chain): resolve the disc's main feature file and
@@ -2972,8 +3080,12 @@ fn framing_tick(
         return;
     }
 
-    #[cfg(target_os = "windows")]
-    {
+    // `if cfg!` rather than a #[cfg] block: the block ends in `return`, so on
+    // Windows the shared code below was an "unreachable statement" (a hard
+    // error under clippy -D warnings). Everything the branch calls also exists
+    // on the other platforms, and keeping the code below compiled everywhere
+    // keeps its helpers counted as used on Windows (no dead_code warnings).
+    if cfg!(target_os = "windows") {
         let _ = (title, at_menu, playing);
         // Automatic black-bar cropping is disabled on Windows for 0.2.6 (deferred).
         // Ensure any applied crop is cleared and player returns to uncropped 16:9 / source framing.
@@ -3267,6 +3379,44 @@ pub fn player_poll(
     framing_tick(app, &state, &lib, mp, title, at_menu, playing);
 
     let cur_gen = state.session_gen.load(std::sync::atomic::Ordering::SeqCst) as u64;
+
+    // Zero-length / time-jump fallback (Glass Fleet-class discs): when
+    // libvlc reports length 0 on a real title, report the title snapshot's
+    // duration instead; when the time report is garbage (negative or beyond
+    // the length), derive it from the position fraction. No-ops on discs
+    // that report normally.
+    let position_needed = time_ms < 0 || (length_ms > 0 && time_ms > length_ms + 1000);
+    let poll_snapshot = if (length_ms == 0 && title > 0) || position_needed {
+        unsafe { engine::snapshot_titles(&lib, mp) }
+    } else {
+        None
+    };
+    let position = if position_needed {
+        lib.libvlc_media_player_get_position
+            .map(|f| unsafe { f(mp as *mut c_void) })
+    } else {
+        None
+    };
+    let (time_ms, length_ms, timing_src) = engine::resolve_poll_timing(
+        time_ms,
+        length_ms,
+        title,
+        poll_snapshot.as_ref().map(|(t, c)| (t.as_slice(), *c)),
+        position,
+    );
+    if timing_src != engine::PollTimingSource::Direct {
+        let mut guard = match state.last_length_fallback_log.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if *guard != Some((cur_gen, title)) {
+            *guard = Some((cur_gen, title));
+            tracing::info!(
+                "[poll-timing] session_gen={cur_gen} title={title}: {timing_src:?} fallback engaged — time_ms={time_ms} length_ms={length_ms} (raw time/length misreported by this disc)"
+            );
+        }
+    }
+
     let should_log_poll = {
         let mut guard = match state.last_logged_poll_state.lock() {
             Ok(g) => g,
@@ -3459,19 +3609,12 @@ pub fn player_menu_mouse_move(
     }
     #[cfg(target_os = "windows")]
     {
-        let t_mm = std::time::Instant::now();
-        let _disp = crate::player::embed_windows::forward_mouse_move(&app, x, y)?;
-        let elapsed = t_mm.elapsed().as_micros();
-        // Sample every ~100 calls (counter mod 100 == 0) to get typical cost
-        // without flooding the log. forward_mouse_move uses PostMessageW which
-        // should be sub-millisecond; if we see >5ms here it indicates contention
-        // or find_vlc_video_main_window is walking a large window tree.
-        if elapsed > 1000 {
-            tracing::warn!(
-                "[perf] player_menu_mouse_move: forward_mouse_move took {}µs",
-                elapsed
-            );
-        }
+        // B4 (0.2.9-rc): enqueue the move on the Windows mouse-move worker and
+        // return at once, so the walk/map/post can no longer run on (or hang)
+        // the main UI thread. The worker logs forward cost when > 1000µs; moves
+        // were already best-effort (the disposition was not acted on by the
+        // caller). Clicks stay synchronous and still return their disposition.
+        crate::player::embed_windows::forward_mouse_move_async(&app, x, y);
     }
     #[cfg(target_os = "linux")]
     {
@@ -4006,8 +4149,19 @@ pub fn player_toggle_pause(state: tauri::State<PlayerState>) -> Result<(), Strin
     Ok(())
 }
 
+/// 0.2.9-rc (W-2/L-017): bounded wait for seekability. The is_seekable gate is
+/// KEPT; when the stream reports not-seekable, the check is retried for up to
+/// SEEKABLE_WAIT_MS before failing, so the frontend's one-shot resume seek is
+/// not burned by an early unseekable window right after playback starts. The
+/// command is async and the sleeps run on the async runtime — nothing blocks
+/// the main thread; each attempt takes the short-lived media_player_cell lock.
+const SEEKABLE_WAIT_MS: u64 = 2000;
+
 #[tauri::command]
-pub fn player_seek(state: tauri::State<PlayerState>, position_ms: i64) -> Result<(), String> {
+pub async fn player_seek(
+    state: tauri::State<'_, PlayerState>,
+    position_ms: i64,
+) -> Result<(), String> {
     if let Ok(coord) = state.output_coordinator.lock() {
         if coord.active_output == player::output::ActiveOutputKind::AirPlay {
             drop(coord);
@@ -4015,23 +4169,41 @@ pub fn player_seek(state: tauri::State<PlayerState>, position_ms: i64) -> Result
         }
     }
 
-    let _mp_guard = state
-        .media_player_cell
-        .lock()
-        .map_err(|_| "player state poisoned")?;
-    let mp = *poison(&state.media_player);
-    if mp == 0 {
-        return Ok(());
-    }
-    let lib = loaded_lib(&state)?;
-    if let Some(is_seekable) = lib.libvlc_media_player_is_seekable {
-        let seekable = unsafe { is_seekable(mp as *mut c_void) };
-        if seekable == 0 {
-            return Err("Media stream is currently not seekable".into());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(SEEKABLE_WAIT_MS);
+    loop {
+        {
+            let _mp_guard = state
+                .media_player_cell
+                .lock()
+                .map_err(|_| "player state poisoned")?;
+            let mp = *poison(&state.media_player);
+            if mp == 0 {
+                return Ok(());
+            }
+            let lib = loaded_lib(&state)?;
+            let seekable = lib
+                .libvlc_media_player_is_seekable
+                .map(|f| unsafe { f(mp as *mut c_void) });
+            match seekable {
+                // Gate kept: confirmed not seekable.
+                Some(0) if std::time::Instant::now() >= deadline => {
+                    return Err("Media stream is currently not seekable".into());
+                }
+                // Gate kept: not seekable yet — bounded retry on the runtime.
+                Some(0) => {}
+                // Seekable (or no is_seekable symbol): seek once.
+                _ => unsafe {
+                    (lib.libvlc_media_player_set_time)(mp as *mut c_void, position_ms.max(0));
+                },
+            }
+            if matches!(seekable, Some(0)) {
+                // fall through to the bounded sleep below
+            } else {
+                return Ok(());
+            }
         }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    unsafe { (lib.libvlc_media_player_set_time)(mp as *mut c_void, position_ms.max(0)) };
-    Ok(())
 }
 
 #[tauri::command]
@@ -4286,6 +4458,247 @@ pub fn player_device_preflight(
         rejection_reason: Some(reason_text.clone()),
         details: reason_text,
     })
+}
+
+/// Start streaming the current disc's main feature over HTTP (Part 6).
+/// Receivers cannot decode authored disc structures and the receiver-native
+/// AirPlay path cannot open them; this exposes VLC's own transcode chain
+/// (measured on the Glass Fleet D1 ISO) as a URL a receiver/player opens.
+#[tauri::command]
+pub fn player_disc_restream_start(
+    state: tauri::State<PlayerState>,
+    port: Option<u16>,
+    mode: Option<String>,
+) -> Result<player::disc_restream::DiscRestreamInfo, String> {
+    let mode = match mode.as_deref() {
+        None | Some("hls") => player::disc_restream::RestreamMode::Hls,
+        Some("ts") => player::disc_restream::RestreamMode::RawTs,
+        Some(other) => return Err(format!("unknown restream mode '{other}' (hls | ts)")),
+    };
+    let _mp_guard = state
+        .media_player_cell
+        .lock()
+        .map_err(|_| "player state poisoned")?;
+    let resolved = poison(&state.current_resolved)
+        .clone()
+        .ok_or("No media is loaded; start the disc first")?;
+    player::disc_restream::start(
+        &state,
+        &resolved,
+        port.unwrap_or(player::disc_restream::DEFAULT_PORT),
+        mode,
+    )
+}
+
+/// Cast the current file or disc main feature to a libvlc renderer
+/// (Chromecast/DLNA) discovered by the device scan; libvlc transcodes and
+/// speaks the Cast protocol. Local playback is paused, not closed.
+#[tauri::command]
+pub fn player_cast_renderer_start(
+    state: tauri::State<PlayerState>,
+    device_id: String,
+) -> Result<player::disc_restream::DiscRestreamInfo, String> {
+    if device_id.starts_with("airplay:") {
+        return Err("AirPlay devices use player_device_start / player_airplay_disc_start".into());
+    }
+    let _mp_guard = state
+        .media_player_cell
+        .lock()
+        .map_err(|_| "player state poisoned")?;
+    let lib = loaded_lib(&state)?;
+    // Take our own reference on the renderer item while the discovery list
+    // still owns it; the scan may drop the list entry at any moment.
+    let item = {
+        let dm = poison(&state.discovery_manager);
+        let native = dm
+            .as_ref()
+            .and_then(|dm| dm.get_device(&device_id))
+            .map(|d| d.native_item)
+            .filter(|i| *i != 0)
+            .ok_or("That device is no longer discovered; rescan and try again")?;
+        player::disc_restream::hold_item(&lib, native)
+            .ok_or("This libvlc cannot keep a renderer reference; casting is unavailable")?
+    };
+    let resolved = poison(&state.current_resolved)
+        .clone()
+        .or_else(|| poison(&state.current_path).clone())
+        .ok_or_else(|| {
+            player::disc_restream::release_item(&lib, item);
+            "No media is loaded; start playback first"
+        })?;
+    let mp = *poison(&state.media_player);
+    let prior = if mp != 0 {
+        player::disc_restream::PriorLocal::from_state(unsafe {
+            (lib.libvlc_media_player_get_state)(mp as *mut c_void)
+        })
+    } else {
+        player::disc_restream::PriorLocal::Other
+    };
+    let start_time_s = if mp != 0 {
+        (unsafe { (lib.libvlc_media_player_get_time)(mp as *mut c_void) }.max(0) as f64) / 1000.0
+    } else {
+        0.0
+    };
+    let info = player::disc_restream::start(
+        &state,
+        &resolved,
+        player::disc_restream::DEFAULT_PORT,
+        player::disc_restream::RestreamMode::Renderer { item, start_time_s },
+    )?;
+    player::disc_restream::set_local_prior(&state, prior);
+    if mp != 0 && prior.pause_on_cast() {
+        unsafe {
+            if let Some(set_pause) = lib.libvlc_media_player_set_pause {
+                set_pause(mp as *mut c_void, 1);
+            } else {
+                // pause is a toggle: only reached while Playing.
+                (lib.libvlc_media_player_pause)(mp as *mut c_void);
+            }
+        }
+    }
+    Ok(info)
+}
+
+#[derive(serde::Serialize)]
+pub struct CastStatus {
+    pub active: bool,
+    pub renderer: bool,
+}
+
+/// Whether a restream/renderer cast is still alive, so the UI can drop a
+/// stale "Stop casting" when the backend session is gone.
+#[tauri::command]
+pub fn player_cast_status(state: tauri::State<PlayerState>) -> CastStatus {
+    let s = player::disc_restream::status(&state);
+    CastStatus {
+        active: s.is_some(),
+        renderer: s == Some(true),
+    }
+}
+
+/// Stop the renderer/HLS restream and resume local playback.
+#[tauri::command]
+pub fn player_cast_renderer_stop(state: tauri::State<PlayerState>) -> Result<(), String> {
+    let _mp_guard = state
+        .media_player_cell
+        .lock()
+        .map_err(|_| "player state poisoned")?;
+    // Read the pre-cast state before the restream (which stores it) is gone.
+    let prior = player::disc_restream::local_prior(&state);
+    player::disc_restream::stop(&state);
+    let mp = *poison(&state.media_player);
+    if mp != 0 && prior.resume_on_stop() {
+        let lib = loaded_lib(&state)?;
+        unsafe {
+            if let Some(set_pause) = lib.libvlc_media_player_set_pause {
+                set_pause(mp as *mut c_void, 0);
+            } else if (lib.libvlc_media_player_get_state)(mp as *mut c_void) == 4 {
+                (lib.libvlc_media_player_pause)(mp as *mut c_void);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// AirPlay the current disc: restream the main feature as HLS over LAN
+/// HTTP and hand that URL to the native AVPlayer (which AirPlays it).
+/// Files keep using player_device_start (receiver-native, unchanged).
+#[tauri::command]
+pub async fn player_airplay_disc_start(
+    state: tauri::State<'_, PlayerState>,
+) -> Result<player::disc_restream::DiscRestreamInfo, String> {
+    let info = {
+        let _mp_guard = state
+            .media_player_cell
+            .lock()
+            .map_err(|_| "player state poisoned")?;
+        let resolved = poison(&state.current_resolved)
+            .clone()
+            .ok_or("No media is loaded; start the disc first")?;
+        player::disc_restream::start(
+            &state,
+            &resolved,
+            player::disc_restream::DEFAULT_PORT,
+            player::disc_restream::RestreamMode::Hls,
+        )?
+    };
+    // AVPlayer needs at least two finished segments in the playlist. The wait
+    // ends at once if the restream is stopped or replaced meanwhile.
+    use player::disc_restream::Wait;
+    match player::disc_restream::wait_for_segments(
+        &state,
+        info.session_id,
+        2,
+        std::time::Duration::from_secs(60),
+        std::time::Duration::from_millis(250),
+    )
+    .await
+    {
+        Wait::Ready => {}
+        Wait::Closed => {
+            return Err("The disc stream was stopped before it was ready".into());
+        }
+        Wait::EncoderEnded => {
+            player::disc_restream::stop(&state);
+            return Err(
+                "The disc stream ended before it produced enough video; check that the disc plays locally"
+                    .into(),
+            );
+        }
+        Wait::TimedOut => {
+            player::disc_restream::stop(&state);
+            return Err("The disc stream produced no segments within 60 s".into());
+        }
+    }
+    if !player::disc_restream::is_active(&state, info.session_id) {
+        return Err("The disc stream was stopped before it was ready".into());
+    }
+    if let Err(e) = player::airplay_macos::implementation::prepare_session_url(&info.url, 0) {
+        player::disc_restream::stop(&state);
+        return Err(e);
+    }
+    let _mp_guard = state
+        .media_player_cell
+        .lock()
+        .map_err(|_| "player state poisoned")?;
+    let mp = *poison(&state.media_player);
+    let media_path = poison(&state.current_path).clone().unwrap_or_default();
+    let mut position_ms = 0;
+    if mp != 0 {
+        let lib = loaded_lib(&state)?;
+        unsafe {
+            position_ms = (lib.libvlc_media_player_get_time)(mp as *mut c_void).max(0);
+            if let Some(set_pause) = lib.libvlc_media_player_set_pause {
+                set_pause(mp as *mut c_void, 1);
+            }
+        }
+    }
+    let snapshot = player::output::PlaybackRecoverySnapshot {
+        media_path,
+        position_ms,
+        was_paused: false,
+        audio_track_id: None,
+        audio_track_name: None,
+        audio_track_idx: None,
+        subtitle_track_id: None,
+        subtitle_track_name: None,
+        subtitle_track_idx: None,
+    };
+    let mut coord = state.output_coordinator.lock().unwrap();
+    coord.set_airplay_preparing("AirPlay".to_string(), snapshot);
+    Ok(info)
+}
+
+/// Stop the disc restream and release its media player. Safe to call when
+/// none is running.
+#[tauri::command]
+pub fn player_disc_restream_stop(state: tauri::State<PlayerState>) -> Result<(), String> {
+    let _mp_guard = state
+        .media_player_cell
+        .lock()
+        .map_err(|_| "player state poisoned")?;
+    player::disc_restream::stop(&state);
+    Ok(())
 }
 
 #[tauri::command]
@@ -5270,6 +5683,11 @@ mod tests {
     #[test]
     fn test_player_device_list_labels_airplay_entry() {
         let list = player_device_list_inner(None);
+        #[cfg(not(target_os = "macos"))]
+        assert!(
+            list.is_empty(),
+            "no built-in device may be listed off macOS (no discovery manager passed)"
+        );
         #[cfg(target_os = "macos")]
         {
             let airplay_dev = list.iter().find(|d| d.id == "airplay:default");

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { UserSettings } from '../types';
+import type { UserSettings } from '../types';
 import { invoke } from '@tauri-apps/api/core';
+import { useConnectivityStore } from './connectivityStore.ts';
 
 interface SettingsState {
   settings: UserSettings;
@@ -15,6 +16,9 @@ interface SettingsState {
   fetchEngineMode: () => Promise<void>;
   fetchPlatform: () => Promise<void>;
   saveSettings: (updated: Partial<UserSettings>) => Promise<void>;
+  /** Re-reads the stored incoming port: the backend can change it without the UI
+   *  (the startup port test saves the port it found reachable). */
+  refreshListeningPort: () => Promise<void>;
   addRecentDirectory: (dir: string) => Promise<void>;
 }
 
@@ -211,12 +215,34 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
+  refreshListeningPort: async () => {
+    try {
+      const stored = (await invoke<UserSettings | undefined>('load_user_settings'))?.listening_port;
+      if (stored && stored !== get().settings.listening_port) {
+        set({ settings: { ...get().settings, listening_port: stored } });
+        useConnectivityStore.setState({ report: null });
+      }
+    } catch {
+      // keep the cached value when the backend cannot answer
+    }
+  },
+
   saveSettings: async (updated: Partial<UserSettings>) => {
+    // The whole settings object is sent on every save. A cached incoming port
+    // that the backend has since changed would silently undo that change (and
+    // count as the user choosing a port), so an update that does not touch the
+    // port first picks up the stored one.
+    if (!('listening_port' in updated)) await get().refreshListeningPort();
     const current = get().settings;
     const merged = { ...current, ...updated };
     set({ settings: merged });
     try {
       await invoke('save_user_settings', { settings: merged });
+      if (merged.listening_port !== current.listening_port) {
+        // The cached doctor report (port number and open/closed verdict) is
+        // about the old port; drop it so no screen keeps showing it.
+        useConnectivityStore.setState({ report: null });
+      }
     } catch (err) {
       set({ settings: current });
       throw err;

@@ -99,6 +99,7 @@ $toolchain = ($vcpkgRoot -replace '\\', '/') + "/scripts/buildsystems/vcpkg.cmak
 Invoke-Checked "cmake configure" {
     cmake -S $srcDir -B $buildDir -G Ninja -DCMAKE_BUILD_TYPE=Release `
         "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=$triplet" `
+        -DRUN_CLANG_TIDY=OFF -DCMAKE_CXX_CLANG_TIDY= `
         -DENABLE_DAEMON=ON -DENABLE_GTK=OFF -DENABLE_QT=OFF -DENABLE_UTILS=OFF -DENABLE_CLI=OFF -DENABLE_TESTS=OFF -DENABLE_MAC=OFF
 }
 Invoke-Checked "cmake build" { cmake --build $buildDir --target transmission-daemon }

@@ -79,6 +79,22 @@ src-tauri/vlc-runtime-build/
 src-tauri/resources/player/lib/
 src-tauri/resources/engine/transmission/
 src-tauri/resources/engine/tailscale/
+src-tauri/resources/geo/
 src-tauri/resources/geo/*.mmdb
+src-tauri/resources/licenses/
 src-tauri/resources/vlc/
 src-tauri/resources/jre/
+src-tauri/resources/WebView2Loader.dll
+src-tauri/WebView2Loader.dll
+WebView2Loader.dll
+jrex/
+*.tar.xz
+*.sha256
+candidate-source.txt
+WINDOWS-SIGNING-STATUS.txt
+
+# Generated staging manifests and build-time dirs (never tracked; they would make the
+# build_id -dirty — see the 2026-11-27 -dirty incident).
+src-tauri/resources/build-manifest.json
+src-tauri/macos-deps-11/
+task1-manifest*.csv

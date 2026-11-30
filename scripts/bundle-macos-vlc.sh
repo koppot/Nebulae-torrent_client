@@ -10,27 +10,27 @@
 #     1. downloads the official VLC 3.0.23 arm64 disk image; its SHA-256 is
 #        pinned below, the VideoLAN checksum file is not trusted at run time;
 #     2. scripts/build-vlc-runtime.sh builds libbluray 1.5.0 with its BD-J jars
-#        and VLC 3.0.23 with all four patches in patches/vlc-3.0.23, including
+#        and VLC 3.0.23 with all five patches in patches/vlc-3.0.23, including
 #        bluray-playlist-id.patch. apply-vlc-patches.sh stops the build when a
 #        patch does not apply or the patched sources differ from the recorded
 #        hashes; no step falls back to an unpatched component;
 #     3. scripts/stage-vlc-runtime.sh stages the result, relocates its
 #        dependencies into the bundle and runs scripts/verify-vlc-runtime.sh.
 #
-# TARGET x86_64-apple-darwin
-#   The unmodified official Intel VLC 3.0.23 (SHA-256 pinned), as the workflows
-#   have always shipped for this target. The patched runtime links Homebrew
-#   libraries that exist only for the architecture of the build machine, and the
-#   x86_64 leg runs on an arm64 runner, so Nebulae's patches (menu navigation,
-#   Blu-ray playlist id, HDR tone mapping, VT-305) are NOT in this runtime. The
-#   script says so in the log and as a workflow warning.
+# TARGET x86_64-apple-darwin  (needs a NATIVE Intel Mac: the macos-15-intel runner)
+#   The same patched runtime, built the same way with NEBULAE_TARGET_ARCH=x86_64:
+#   build-vlc-runtime.sh, stage-vlc-runtime.sh and verify-vlc-runtime.sh run on the
+#   Intel host, because the Homebrew libraries they link exist only for the host
+#   architecture. After staging, scripts/macos/check-vlc-patch-markers.sh checks
+#   again that every image is x86_64 and the Nebulae patch markers are present.
+#   This target NEVER bundles the unmodified official VLC: on any other machine,
+#   or when a patch or marker is missing, it fails. The
+#   patched Intel runtime has not been run on Intel hardware; the owner accepts
+#   an Intel release that is build-verified and headless-smoke-checked only.
 #
 # Environment:
 #   NEBULAE_VLC_WORK   work and download directory, shared with
 #                      build-vlc-runtime.sh (default src-tauri/vlc-runtime-build)
-#   NEBULAE_VLC_DEST   x86_64 only: where to stage (default
-#                      src-tauri/resources/vlc; the directory is emptied first
-#                      and must be named "vlc")
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,6 +53,9 @@ case "$TARGET" in
     *) fail "usage: bundle-macos-vlc.sh aarch64-apple-darwin|x86_64-apple-darwin" ;;
 esac
 [ "$(uname -s)" = "Darwin" ] || fail "bundle-macos-vlc.sh stages the macOS runtime and only runs on macOS"
+if [ "$TARGET" = "x86_64-apple-darwin" ] && [ "$(uname -m)" != "x86_64" ]; then
+    fail "x86_64-apple-darwin needs a native x86_64 Mac (macos-15-intel); this machine is $(uname -m). The unmodified official VLC is never bundled in its place."
+fi
 
 DMG_URL="https://download.videolan.org/pub/videolan/vlc/${VLC_VERSION}/macosx/vlc-${VLC_VERSION}-${DMG_ARCH}.dmg"
 DOWNLOADS="$WORK/downloads"
@@ -98,25 +101,9 @@ case "$TARGET" in
         VLC_OFFICIAL_APP="$OFFICIAL_APP" "$SCRIPT_DIR/stage-vlc-runtime.sh"
         ;;
     x86_64-apple-darwin)
-        DEST="${NEBULAE_VLC_DEST:-$REPO_ROOT/src-tauri/resources/vlc}"
-        [ "$(basename "$DEST")" = "vlc" ] || fail "NEBULAE_VLC_DEST must name a directory called vlc, not $DEST"
-        echo "WARNING: the x86_64 macOS runtime is the unmodified official VLC ${VLC_VERSION}."
-        echo "         Nebulae's VLC patches are not part of it; see the header of this script."
-        echo "::warning title=macOS x86_64 VLC runtime is unpatched::The x86_64 macOS build bundles the unmodified official VLC ${VLC_VERSION}. The Nebulae patches (menu navigation, Blu-ray playlist id, HDR tone mapping, VT-305) are only built for arm64."
-        rm -rf "$DEST"
-        mkdir -p "$DEST"
-        cp -R "$OFFICIAL_APP/Contents/MacOS/lib" "$DEST/"
-        cp -R "$OFFICIAL_APP/Contents/MacOS/plugins" "$DEST/"
-        cp -R "$OFFICIAL_APP/Contents/Frameworks" "$DEST/" 2>/dev/null || true
-        # VLC validates plugins.dat by mtime and size; bundling rewrites mtimes.
-        rm -f "$DEST/plugins/plugins.dat"
-        find "$DEST" -name .DS_Store -type f -delete
-        archs="$(lipo -archs "$DEST/lib/libvlccore.9.dylib")"
-        [ "$archs" = "x86_64" ] || fail "staged libvlccore has architectures '$archs', expected x86_64"
-        echo "    staged the official Intel runtime in $DEST"
-        # Informational: this runtime is VideoLAN's own, so findings here are
-        # VideoLAN's (for example the Sparkle and Growl frameworks), not a
-        # reason to stop; the patched arm64 runtime is held to the strict audit.
-        python3 -B "$SCRIPT_DIR/audit-macos-bundle.py" --arch x86_64 "$DEST" || true
+        export NEBULAE_TARGET_ARCH=x86_64
+        "$SCRIPT_DIR/build-vlc-runtime.sh"
+        VLC_OFFICIAL_APP="$OFFICIAL_APP" "$SCRIPT_DIR/stage-vlc-runtime.sh"
+        "$SCRIPT_DIR/macos/check-vlc-patch-markers.sh" "$REPO_ROOT/src-tauri/resources/vlc" x86_64
         ;;
 esac

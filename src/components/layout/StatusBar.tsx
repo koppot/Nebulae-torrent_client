@@ -61,7 +61,7 @@ const REPORT_FRESH_MS = 10 * 60 * 1000;
 export const StatusBar: React.FC = () => {
   const { torrents } = useTorrentStore();
   const { report, runDoctorTest } = useConnectivityStore();
-  const { settings, saveSettings } = useSettingsStore();
+  const { settings, saveSettings, refreshListeningPort } = useSettingsStore();
   const { openSettings } = useUiStore();
 
   const [isTogglingRacing, setIsTogglingRacing] = useState(false);
@@ -179,8 +179,16 @@ export const StatusBar: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
+  // A doctor run reads the stored port; if the backend changed it since the
+  // settings were loaded (startup port test), pick it up.
+  useEffect(() => {
+    if (lastDoctorRun) void refreshListeningPort();
+  }, [lastDoctorRun, refreshListeningPort]);
+
   const reportFresh = !!lastDoctorRun && Date.now() - lastDoctorRun < REPORT_FRESH_MS;
-  const port = report?.listening_port || 41413;
+  // The configured port is the source of truth; a cached doctor report can be
+  // about an older port, and 41413 is only the default for unloaded settings.
+  const port = settings.listening_port || report?.listening_port || 41413;
   const portState = reportFresh ? (report?.port_status ?? 'Unknown') : '—';
   const isPortOpen = portState === 'Open';
   const isPortClosed = portState === 'Closed';

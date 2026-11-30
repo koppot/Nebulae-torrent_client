@@ -13,43 +13,85 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Exact source SHA/ref to build (the agreed candidate)'
+        description: 'Exact 40-character source SHA to build (the agreed candidate); branches and tags are refused'
         required: true
         type: string
+      legs:
+        description: 'Comma-separated legs to build: linux, macos-arm64, macos-x64, windows'
+        required: false
+        type: string
+        default: 'linux'
 
 jobs:
+  # Selects the legs named in the "legs" input (default: linux only), so a
+  # dispatch builds exactly what the owner asked for.
+  plan:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - name: Require an exact 40-character source SHA
+        shell: bash
+        env:
+          REF: ${{ github.event.inputs.ref }}
+        run: |
+          if ! printf '%s' "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::ref must be the exact 40-character lowercase SHA of the agreed candidate; branches and tags are refused"
+            exit 1
+          fi
+
+      - id: m
+        shell: bash
+        env:
+          LEGS: ${{ github.event.inputs.legs }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          all_legs = {
+              "linux": {"platform": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu", "args": "",
+                        "artifact_name": "Nebulae-Linux-x86_64", "jre_key": "linux-x64"},
+              "macos-arm64": {"platform": "macos-latest", "target": "aarch64-apple-darwin",
+                              "args": "--target aarch64-apple-darwin",
+                              "artifact_name": "Nebulae-macOS-arm64.dmg", "jre_key": "mac-aarch64"},
+              "macos-x64": {"platform": "macos-15-intel", "target": "x86_64-apple-darwin",
+                            "args": "--target x86_64-apple-darwin",
+                            "artifact_name": "Nebulae-macOS-x64.dmg", "jre_key": "mac-x64"},
+              "windows": {"platform": "windows-latest", "target": "x86_64-pc-windows-msvc", "args": "",
+                          "artifact_name": "Nebulae-Setup-x64.exe", "jre_key": "windows-x64"},
+          }
+          wanted = [x.strip() for x in (os.environ.get("LEGS") or "linux").split(",") if x.strip()]
+          unknown = [x for x in wanted if x not in all_legs]
+          if unknown or not wanted:
+              sys.exit("unknown or empty legs %r (known: %s)" % (unknown or wanted, ", ".join(all_legs)))
+          print("matrix=" + json.dumps({"include": [all_legs[x] for x in wanted]}))
+          PY
+
   build-candidate:
+    needs: plan
+    # Build only: this job never creates a release or a tag and never touches
+    # latest.json or an updater asset, so it needs read access only.
     permissions:
       contents: read
     env:
       WINDOWS_SIGN_PROVIDER: ${{ vars.WINDOWS_SIGN_PROVIDER }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # No production signing or updater secret is available to a candidate build.
+      # Candidates are built with updater artifacts disabled
+      # (src-tauri/tauri.no-updater.conf.json), so they carry no updater signature.
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
       CANDIDATE_REF: ${{ github.event.inputs.ref }}
+      # Staging root for the Windows post-build PE audit (mirrors
+      # windows-candidate.yml). Outside the checkout, so the audit tree cannot
+      # dirty the worktree before the build-ID checks. Without this the bash
+      # steps would expand "$NEBULAE_STAGE/audit" to "/audit" (the Git Bash
+      # root) and fail (run 46303208570 sweep).
+      NEBULAE_STAGE: C:\nebulae-stage
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: 'ubuntu-22.04'
-            target: 'x86_64-unknown-linux-gnu'
-            args: ''
-            artifact_name: 'Nebulae-Linux-x86_64'
-          - platform: 'macos-latest'
-            target: 'aarch64-apple-darwin'
-            args: '--target aarch64-apple-darwin'
-            artifact_name: 'Nebulae-macOS-arm64.dmg'
-          - platform: 'macos-latest'
-            target: 'x86_64-apple-darwin'
-            args: '--target x86_64-apple-darwin'
-            artifact_name: 'Nebulae-macOS-x64.dmg'
-          - platform: 'windows-latest'
-            target: 'x86_64-pc-windows-msvc'
-            args: ''
-            artifact_name: 'Nebulae-Setup-x64.exe'
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     runs-on: ${{ matrix.platform }}
 
@@ -63,8 +105,20 @@ jobs:
       - name: Record source identity
         shell: bash
         run: |
-          echo "CANDIDATE_SHA=$(git rev-parse HEAD)" | tee candidate-source.txt
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "$CANDIDATE_REF" ]; then
+            echo "::error::checked out $HEAD_SHA, expected the requested SHA $CANDIDATE_REF"
+            exit 1
+          fi
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::fresh checkout is not clean"
+            exit 1
+          fi
+          echo "CANDIDATE_SHA=$HEAD_SHA" | tee candidate-source.txt
           git log -1 --format='%H%n%ci%n%s' >> candidate-source.txt
+          echo "GIT_STATUS_BEFORE=" >> candidate-source.txt
 
       - name: Setup Node.js & pnpm
         uses: pnpm/action-setup@v4
@@ -127,6 +181,95 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Fetch Windows candidate assets from koppot/nebulae-build-assets (pinned)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The five Windows candidate assets live in the same private assets
+          # repository the geo databases come from, at this pinned commit
+          # (windows-candidate/MANIFEST.txt documents their provenance: the
+          # owner's download of the draft release build-assets-v028-candidate;
+          # a draft release is not readable by a read-only GITHUB_TOKEN).
+          ASSETS_REPO="koppot/nebulae-build-assets"
+          ASSETS_COMMIT="503afb5ac75cc021549fad3b40794f1b4d6483b4"
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository (read access to $ASSETS_REPO)." >&2
+            exit 1
+          fi
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          # The token goes to git via a credential helper only (same pattern as
+          # scripts/fetch-geo-assets.sh): the helper string is passed
+          # SINGLE-QUOTED, so argv carries the literal name $GEO_ASSETS_TOKEN
+          # and the helper's sh expands it from the environment at call time.
+          # The token is never printed, never written to disk, and the temp
+          # clone is deleted on exit.
+          git -C "$TMP" init -q
+          git -C "$TMP" remote add origin "https://github.com/$ASSETS_REPO.git"
+          GIT_TERMINAL_PROMPT=0 git -C "$TMP" \
+            -c 'credential.helper=!f() { echo "username=x-access-token"; echo "password=$GEO_ASSETS_TOKEN"; }; f' \
+            fetch --depth 1 origin "$ASSETS_COMMIT" -q
+          git -C "$TMP" checkout -q FETCH_HEAD
+          REV="$(git -C "$TMP" rev-parse HEAD)"
+          if [ "$REV" != "$ASSETS_COMMIT" ]; then
+            echo "::error::assets repo HEAD $REV is not the pinned commit $ASSETS_COMMIT"
+            exit 1
+          fi
+          cp "$TMP"/windows-candidate/geo-databases.tar.gz \
+             "$TMP"/windows-candidate/licenses.tar.gz \
+             "$TMP"/windows-candidate/patched-vlc-win64-3.0.23-complete.tar.xz \
+             "$TMP"/windows-candidate/vcrt140-x64.tar.gz \
+             "$TMP"/windows-candidate/WebView2Loader.dll .
+          # Refuse ANY missing file or hash mismatch. The pins are embedded
+          # HERE, not read from SHASUMS.txt: a Windows runner's default
+          # core.autocrlf=true converts checked-out text files to CRLF, and
+          # sha256sum -c then looks for "name\r" (run 46292787188). The same
+          # sums are also in windows-candidate/SHASUMS.txt of the pinned
+          # commit, next to the provenance in MANIFEST.txt.
+          sha256sum -c - <<'EOF'
+          8d3e84ec9be46aefdc8afd57007e6ada8be10188b09fb7a127051f783ffb6a6a  geo-databases.tar.gz
+          fd280d2f8a2c43c8157d7730264ac9906485070fd0663e890e33534affbb0906  licenses.tar.gz
+          8995dfb20269ea2457354d90fdd921978f24db318ab956bd41671d7e1181a7e9  patched-vlc-win64-3.0.23-complete.tar.xz
+          4ac79286a2d6af2937a98aacefc75f98d615752faaf67457dc7b1edfe76f9e12  vcrt140-x64.tar.gz
+          86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5  WebView2Loader.dll
+          EOF
+          echo "==> All five Windows candidate assets fetched and SHA-256 verified."
+          # geo-databases.tar.gz is verified above and then removed: no step
+          # consumes it (the geo step stages the .mmdb files themselves from
+          # the locked commit via scripts/windows/fetch-geo-assets.ps1), and
+          # an untracked .tar.gz in the repo root would fail the clean-worktree
+          # check and poison the build ID.
+          rm -f geo-databases.tar.gz
+          echo "==> Staging licenses..."
+          mkdir -p src-tauri/resources/licenses
+          tar -xzf licenses.tar.gz -C src-tauri/resources
+
+          # Stage WebView2Loader.dll
+          echo "==> Staging WebView2Loader.dll..."
+          cp WebView2Loader.dll src-tauri/
+          cp WebView2Loader.dll src-tauri/resources/
+
+      - name: Fetch and verify locked GeoIP databases (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: ./scripts/windows/fetch-geo-assets.ps1
+
+      - name: Fetch and verify locked GeoIP databases (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository. Add it (read-only access to koppot/nebulae-build-assets) or set NEBULAE_GEO_ASSETS_DIR." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
+
       - name: Bundle transmission-daemon engine (Windows x64)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -151,7 +294,16 @@ jobs:
             libudfread fontconfig freetype
 
       - name: Bundle transmission-daemon engine (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ./scripts/bundle-macos-transmission.sh
+
+      # Intel: built on the native x86_64 runner; the script refuses any other
+      # host and checks the binary is x86_64.
+      - name: Bundle transmission-daemon engine (macOS Intel, x86_64-apple-darwin)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        env:
+          NEBULAE_TARGET_ARCH: x86_64
         run: |
           ./scripts/bundle-macos-transmission.sh
 
@@ -161,31 +313,12 @@ jobs:
           ./scripts/bundle-macos-vlc.sh "${{ matrix.target }}"
           ls src-tauri/resources/vlc
 
-      - name: Bundle JRE (BD-J/UHD menus)
+      # Pinned Temurin 21.0.13+9 (size + SHA-256 in scripts/jre-pins.json), the
+      # same JRE the Windows kit ships. A download that does not match fails the
+      # job; there is no "latest" fallback.
+      - name: Bundle JRE (BD-J/UHD menus, pinned Temurin 21.0.13+9)
         shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then OS=windows; EXT=zip; else OS=linux; EXT=tar.gz; [ "$RUNNER_OS" = "macOS" ] && OS=mac || true; fi
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then A=aarch64; else A=x64; fi
-          else
-            A=x64
-          fi
-          curl -fL -o jre.$EXT "https://api.adoptium.net/v3/binary/latest/21/ga/$OS/$A/jre/hotspot/normal/eclipse"
-          mkdir -p jrex src-tauri/resources/jre
-          if [ "$EXT" = "zip" ]; then
-            unzip -q jre.$EXT -d jrex || tar xf jre.$EXT -C jrex
-          else
-            tar xzf jre.$EXT -C jrex
-          fi
-          HOME_DIR=$(find jrex -type d -name Home -path '*Contents*' | head -1 || true)
-          if [ -z "$HOME_DIR" ]; then
-            BIN_DIR=$(find jrex -type d -name bin | head -1)
-            HOME_DIR=$(dirname "$BIN_DIR")
-          fi
-          cp -a "$HOME_DIR"/. src-tauri/resources/jre/
-          chmod -R u+rwX,go+rX src-tauri/resources/jre || true
-          test -e src-tauri/resources/jre/bin/java || { echo "JRE staging failed"; find jrex | head -20; exit 1; }
-          ls src-tauri/resources/jre/bin | head -3
+        run: ./scripts/bundle-jre.sh "${{ matrix.jre_key }}"
 
       - name: Setup Go (macOS builds tailscale from source tag)
         if: runner.os == 'macOS'
@@ -200,19 +333,23 @@ jobs:
 
       - name: Build Linux packages with bundled player (deb, rpm)
         if: runner.os == 'Linux'
-        run: pnpm tauri build --bundles deb,rpm
+        run: pnpm tauri build --bundles deb,rpm --config src-tauri/tauri.no-updater.conf.json
 
       - name: Build Linux AppImage without engine resources
         if: runner.os == 'Linux'
         run: |
-          rm -rf src-tauri/transmission-staging-appimage
+          # Staged outside the checkout, and the tracked engine/.gitkeep put back,
+          # so the worktree stays clean for the build ID and the after-build check.
+          STAGE="${{ runner.temp }}/appimage-staging"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
           if [ -d src-tauri/resources/engine ]; then
-            mv src-tauri/resources/engine src-tauri/transmission-staging-appimage
+            mv src-tauri/resources/engine "$STAGE/transmission-staging"
+            git restore -- src-tauri/resources/engine/.gitkeep
           fi
-          rm -rf src-tauri/vlc-staging-appimage src-tauri/jre-staging-appimage
-          mv src-tauri/resources/vlc src-tauri/vlc-staging-appimage
-          mv src-tauri/resources/jre src-tauri/jre-staging-appimage
-          pnpm tauri build --bundles appimage
+          mv src-tauri/resources/vlc "$STAGE/vlc-staging"
+          mv src-tauri/resources/jre "$STAGE/jre-staging"
+          pnpm tauri build --bundles appimage --config src-tauri/tauri.no-updater.conf.json
 
       - name: Inject bundled player + engine into AppImage (and refresh updater bundle)
         if: runner.os == 'Linux'
@@ -223,10 +360,11 @@ jobs:
           "$APPIMAGE_PATH" --appimage-extract > /dev/null
           mkdir -p squashfs-root/usr/share/nebulae/resources/engine
           rm -rf squashfs-root/usr/share/nebulae/resources/engine
-          cp -a src-tauri/transmission-staging-appimage/. squashfs-root/usr/share/nebulae/resources/engine/
+          STAGE="${{ runner.temp }}/appimage-staging"
+          cp -a "$STAGE/transmission-staging/." squashfs-root/usr/share/nebulae/resources/engine/
           rm -rf squashfs-root/usr/share/nebulae/resources/vlc squashfs-root/usr/share/nebulae/resources/jre
-          cp -a src-tauri/vlc-staging-appimage squashfs-root/usr/share/nebulae/resources/vlc
-          cp -a src-tauri/jre-staging-appimage squashfs-root/usr/share/nebulae/resources/jre
+          cp -a "$STAGE/vlc-staging" squashfs-root/usr/share/nebulae/resources/vlc
+          cp -a "$STAGE/jre-staging" squashfs-root/usr/share/nebulae/resources/jre
           if [ ! -f squashfs-root/usr/share/nebulae/resources/engine/transmission/transmission-daemon ]; then
             echo "ERROR: transmission-daemon missing from AppImage engine staging"
             find squashfs-root/usr/share/nebulae/resources/ -maxdepth 3 | head -30
@@ -239,22 +377,45 @@ jobs:
           rm -rf squashfs-root
           LISTING="$(unsquashfs -l /tmp/appimage-payload.squashfs 2>&1 || true)"
           printf '%s\n' "$LISTING" | grep -q "resources/engine/transmission/transmission-daemon" || { echo "ERROR: transmission-daemon missing from repacked AppImage"; exit 1; }
-          cd "$(dirname "$APPIMAGE_PATH")"
-          NAME="$(basename "$APPIMAGE_PATH")"
-          tar -czf "$NAME.tar.gz" "$NAME"
-          pnpm tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$NAME.tar.gz"
 
       - name: Bundle libVLC (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $url = 'https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.zip'
-          Invoke-WebRequest -Uri $url -OutFile vlc.zip
-          Expand-Archive -Path vlc.zip -DestinationPath vlcextract
+          Write-Host "==> Staging Patched VLC 3.0.23 (Blu-ray navigation + menu-first + HDR tonemapping)..."
           New-Item -ItemType Directory -Force -Path src-tauri/resources/vlc | Out-Null
-          Get-ChildItem -Path vlcextract/vlc-3.0.21 -Exclude '*.exe','*.txt','*.nsi','*.html' |
-            Copy-Item -Destination src-tauri/resources/vlc -Recurse -Force
+          tar.exe -xf patched-vlc-win64-3.0.23-complete.tar.xz -C src-tauri/resources/vlc
           Get-ChildItem src-tauri/resources/vlc | Select-Object -First 10
+
+          # Clean up downloaded archives so git status is completely clean
+          Remove-Item -Force licenses.tar.gz, vcrt140-x64.tar.gz, patched-vlc-win64-3.0.23-complete.tar.xz, WebView2Loader.dll -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force jrex, jre.zip -ErrorAction SilentlyContinue
+
+      - name: Verify clean worktree before compilation (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Write-Host "==> Verifying git status --porcelain before build..."
+          $rawStatus = git status --porcelain
+          if ($rawStatus) {
+            Write-Host ($rawStatus | Out-String)
+            throw "FATAL: worktree is not clean before compilation; the build ID would not be <sha>-clean."
+          }
+          Write-Host "Worktree is 100% clean."
+
+      # GeoIP databases for EVERY macOS leg (arm64 and Intel); the lock file
+      # pins their hashes. The verify gate requires geo in every package
+      # (rules page 2026-11-27), so the arm64 leg needs them too.
+      - name: Fetch and verify locked GeoIP databases (macOS)
+        if: runner.os == 'macOS'
+        env:
+          GEO_ASSETS_TOKEN: ${{ secrets.GEO_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$GEO_ASSETS_TOKEN" ]; then
+            echo "REFUSED: secret GEO_ASSETS_TOKEN is not set on this repository." >&2
+            exit 1
+          fi
+          ./scripts/fetch-geo-assets.sh
 
       # tauri.conf.json's "resources/**/*" glob copies hidden files too, so a
       # .DS_Store left by Finder in src-tauri/resources would end up inside the
@@ -266,20 +427,135 @@ jobs:
 
       - name: Build Tauri Application
         if: runner.os != 'Linux'
-        run: pnpm tauri build ${{ matrix.args }}
+        run: pnpm tauri build ${{ matrix.args }} --config src-tauri/tauri.no-updater.conf.json
 
       # No signing identity is configured, so the bundle itself stays unsealed
       # (reported as a note); each nested image is still checked. The x86_64 leg
-      # runs on an arm64 runner and bundles helpers built for the runner, so its
-      # findings are reported but do not fail the candidate (see
-      # scripts/bundle-macos-vlc.sh).
+      # runs on the native Intel runner (macos-15-intel) and is blocking like arm64.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
-        continue-on-error: ${{ matrix.target != 'aarch64-apple-darwin' }}
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
-          ./scripts/verify-macos-app.sh "$APP_DIR"
+          ARCH_ARGS=()
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_ARGS=(--expect-arch x86_64)
+          fi
+          ./scripts/verify-macos-app.sh "$APP_DIR" "${ARCH_ARGS[@]}"
+
+      # The only runtime evidence the Intel build gets (the owner does not test on
+      # Intel hardware): it never launches the app. Blocking.
+      - name: Headless smoke check (macOS Intel, no app launch)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/macos/smoke-headless.sh "$APP_DIR" --arch x86_64
+
+      - name: Verify clean worktree after the build (L-064 b)
+        shell: bash
+        run: |
+          STATUS="$(git status --porcelain)"
+          if [ -n "$STATUS" ]; then
+            printf '%s\n' "$STATUS"
+            echo "::error::worktree is not clean after the build; this output cannot carry a <sha>-clean build ID"
+            exit 1
+          fi
+          echo "GIT_STATUS_AFTER=" >> candidate-source.txt
+
+      # Windows gates after the build, mirroring windows-candidate.yml. The
+      # audit tree mirrors the NSIS payload layout: the app executable and its
+      # side-by-side DLLs at the install root, the staged tree under resources/.
+      - name: Build PE audit tree (packaged resources + packaged executable)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          EXE=$(find src-tauri/target/release -maxdepth 1 -name "nebulae.exe" -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "::error::packaged nebulae.exe not found in src-tauri/target/release/"
+            exit 1
+          fi
+          rm -rf "$NEBULAE_STAGE/audit"
+          mkdir -p "$NEBULAE_STAGE/audit"
+          cp "$EXE" "$NEBULAE_STAGE/audit/nebulae.exe"
+          for dll in src-tauri/target/release/*.dll; do
+            [ -e "$dll" ] && cp "$dll" "$NEBULAE_STAGE/audit/"
+          done
+          cp -r src-tauri/resources "$NEBULAE_STAGE/audit/resources"
+          echo "Audit tree files: $(find "$NEBULAE_STAGE/audit" -type f | wc -l)"
+
+      - name: Run PE audit on packaged tree
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # --fail-on-missing: every import must resolve inside the tree or
+          # against Windows itself; nothing misplaced. --fail-on-vcredist is
+          # deliberately NOT passed here: nebulae.exe (Rust, MSVC target, no
+          # crt-static) dynamically links the MSVC runtime, which the install
+          # environment provides; the tree-level vcredist gate for the engine
+          # lives in stage_runtime.py. The summary still reports any vcredist
+          # finding so it stays visible.
+          python3 scripts/windows/pe_audit.py audit "$NEBULAE_STAGE/audit" --layout nebulae \
+            --fail-on-missing
+
+      - name: Silent install smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Locate the NSIS installer produced by the Tauri bundler.
+          $installer = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) {
+            throw "FATAL: NSIS installer not found in src-tauri\target\release\bundle\nsis"
+          }
+          Write-Host "Installer: $($installer.FullName) ($([math]::Round($installer.Length / 1MB, 1)) MB)"
+
+          # Record installer identity.
+          $installerHash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Installer SHA-256: $installerHash"
+
+          # Silent install.
+          Write-Host "Running silent install (/S)..."
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            throw "FATAL: silent install failed with exit code $($install.ExitCode)"
+          }
+          Write-Host "Silent install succeeded (exit code 0)."
+
+          # Verify installed executable and sidecars
+          $installDir = Join-Path $env:LOCALAPPDATA "Nebulae"
+          $installedExe = Join-Path $installDir "nebulae.exe"
+          if (-not (Test-Path $installedExe)) {
+            throw "FATAL: installed nebulae.exe not found at $installedExe"
+          }
+          $exeHash = (Get-FileHash -Path $installedExe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Installed nebulae.exe SHA-256: $exeHash"
+
+          # Verify sidecar directories exist under resources
+          $resourcesDir = Join-Path $installDir "resources"
+          $vlcDir = Join-Path $resourcesDir "vlc"
+          $engineDir = Join-Path $resourcesDir "engine"
+          if (-not (Test-Path $vlcDir)) {
+            throw "FATAL: resources/vlc not found at $vlcDir"
+          }
+          if (-not (Test-Path $engineDir)) {
+            throw "FATAL: resources/engine not found at $engineDir"
+          }
+          Write-Host "Verified resources layout ($vlcDir and $engineDir exist)"
+
+          # Silent uninstall
+          $uninstaller = Join-Path $installDir "uninstall.exe"
+          if (-not (Test-Path $uninstaller)) {
+            throw "FATAL: uninstaller not found at $uninstaller"
+          }
+          Write-Host "Running silent uninstall (/S _?=$installDir)..."
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S', ("_?=" + $installDir) -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) {
+            throw "FATAL: silent uninstall failed with exit code $($uninstall.ExitCode)"
+          }
+          Write-Host "Silent uninstall succeeded (exit code 0)."
 
       - name: Prepare candidate artifact (macOS)
         if: runner.os == 'macOS'
@@ -323,6 +599,19 @@ jobs:
             fi
           fi
 
+      # The DMG checksum must be readable from the run log (and the .sha256 file
+      # rides along in the artifact); nothing here skips or weakens a gate.
+      - name: Print candidate DMG SHA-256 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          DMG_NAME="${{ matrix.artifact_name }}"
+          if [ ! -f "$DMG_NAME" ] || [ ! -f "$DMG_NAME.sha256" ]; then
+            echo "::error::candidate DMG $DMG_NAME (or its .sha256) was not produced"
+            exit 1
+          fi
+          echo "SHA-256 of $DMG_NAME:"
+          shasum -a 256 "$DMG_NAME"
+
       - name: Prepare candidate artifact (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -347,22 +636,28 @@ jobs:
             }
           }
 
-          # Tauri updater signature (adjacent .sig from the bundler)
-          $expectedSig = if ($exe) { "$($exe.FullName).sig" } else { $null }
-          if ($expectedSig -and (Test-Path $expectedSig)) {
-            Copy-Item $expectedSig -Destination 'Nebulae-Setup-x64.exe.sig' -Force
+          if (-not (Test-Path 'Nebulae-Setup-x64.exe')) {
+            throw "FATAL: candidate installer missing!"
           }
 
-          if ($env:TAURI_SIGNING_PRIVATE_KEY -and (Test-Path 'Nebulae-Setup-x64.exe')) {
-            Write-Host "Re-signing candidate Windows installer with Tauri minisign..."
-            pnpm tauri signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" Nebulae-Setup-x64.exe
+          # Prepare Windows portable ZIP: nebulae.exe + app.ico + WebView2Loader.dll + resources/
+          Write-Host "==> Building Windows portable candidate ZIP..."
+          $portableDir = "Nebulae-Windows-x64-portable"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item -Path "nebulae.exe" -Destination "$portableDir\nebulae.exe"
+          Copy-Item -Path "src-tauri\icons\icon.ico" -Destination "$portableDir\app.ico"
+          if (Test-Path "src-tauri\resources\WebView2Loader.dll") {
+            Copy-Item -Path "src-tauri\resources\WebView2Loader.dll" -Destination "$portableDir\WebView2Loader.dll"
+          } elseif (Test-Path "src-tauri\WebView2Loader.dll") {
+            Copy-Item -Path "src-tauri\WebView2Loader.dll" -Destination "$portableDir\WebView2Loader.dll"
+          } elseif (Test-Path "WebView2Loader.dll") {
+            Copy-Item -Path "WebView2Loader.dll" -Destination "$portableDir\WebView2Loader.dll"
           }
-
-          if ((Test-Path 'Nebulae-Setup-x64.exe') -and (Test-Path 'Nebulae-Setup-x64.exe.sig')) {
-            cargo run --manifest-path src-tauri/Cargo.toml --features ci-verify-payload-signature --bin verify-payload-signature Nebulae-Setup-x64.exe Nebulae-Setup-x64.exe.sig
-          } else {
-            throw "FATAL: candidate installer or its signature missing!"
-          }
+          Copy-Item -Path "src-tauri\resources" -Destination "$portableDir\resources" -Recurse
+          Compress-Archive -Path "$portableDir\*" -DestinationPath "Nebulae-Windows-x64-portable.zip" -Force
+          $portableHash = (Get-FileHash -Path 'Nebulae-Windows-x64-portable.zip' -Algorithm SHA256).Hash.ToLower()
+          "$portableHash  Nebulae-Windows-x64-portable.zip" | Out-File -FilePath 'Nebulae-Windows-x64-portable.zip.sha256' -Encoding utf8
+          Write-Host "Portable ZIP generated: Nebulae-Windows-x64-portable.zip ($portableHash)"
 
       - name: Prepare candidate artifacts (Linux)
         if: runner.os == 'Linux'
@@ -398,13 +693,57 @@ jobs:
             cp "$APPIMAGE_SIG" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig"
           fi
 
+      - name: Embedded build ID pre-check (L-064 a) and non-release marker
+        shell: bash
+        run: |
+          shopt -s nullglob
+          CANDIDATE_SHA="$(git rev-parse HEAD)"
+          ASSETS=()
+          for f in nebulae-linux-x86_64 nebulae.exe Nebulae-Windows-x64-portable.zip *-app.zip *-app.tar.gz; do
+            [ -f "$f" ] && ASSETS+=("$f")
+          done
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::no binary-bearing asset was produced, so no embedded build ID could be checked"
+            exit 1
+          fi
+          python3 - scripts/verify-release-provenance.py "$CANDIDATE_SHA" "${ASSETS[@]}" <<'PY'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("vrp", sys.argv[1])
+          vrp = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(vrp)
+          sha, errs = sys.argv[2], []
+          for asset in sys.argv[3:]:
+              vrp.check_asset(asset, sha, errs)
+          for e in errs:
+              print("FAIL", e)
+          sys.exit(1 if errs else 0)
+          PY
+          # Candidate mode: the record is marked NOT-A-RELEASE-ASSET, which release mode refuses.
+          # The Intel build is recorded as headless-smoke-only; the owner does not test on Intel hardware.
+          ARCH_FIELDS=""
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            ARCH_FIELDS=',"arch":"x86_64","runtime_tested":"headless-smoke-only"'
+          fi
+          printf '{"marker":"NOT-A-RELEASE-ASSET","sha":"%s"%s}\n' "$CANDIDATE_SHA" "$ARCH_FIELDS" > "$RUNNER_TEMP/candidate-build-record.json"
+          python3 scripts/verify-release-provenance.py --candidate --sha "$CANDIDATE_SHA" \
+            --record "$RUNNER_TEMP/candidate-build-record.json" "${ASSETS[@]}"
+          {
+            echo "NOT A RELEASE ASSET. Workflow artifact for agent verification only."
+            echo "source sha: $CANDIDATE_SHA"
+            echo "embedded build ID <sha>-clean verified in: ${ASSETS[*]}"
+            echo "NOT checked here: DMG, NSIS installer, deb, rpm and AppImage containers (verify their extracted payloads), gates incl. baseline comparison and package manifest (c), UNVERIFIED items (d); the macOS Intel (x86_64) runtime is UNVERIFIED on Intel hardware: build-verified and headless-smoke-checked only."
+            echo "Publishing requires scripts/verify-release-provenance.py to pass with a complete build record."
+          } > NOT-A-RELEASE-ASSET.txt
+
       - name: Upload candidate artifacts
         uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ github.run_id }}-${{ matrix.artifact_name }}
           path: |
             candidate-source.txt
+            NOT-A-RELEASE-ASSET.txt
             ${{ matrix.artifact_name }}*
+            Nebulae-Windows-x64-portable*
             Nebulae-Linux*
             nebulae-linux*
             nebulae.exe*
@@ -414,5 +753,5 @@ jobs:
             *.AppImage*
             *.tar.gz*
             *.sig
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14

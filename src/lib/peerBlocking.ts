@@ -50,3 +50,47 @@ export function peerConnectionLabel(connected: boolean, isBlocked: boolean): str
   if (connected) return isBlocked ? 'Blocked · disconnecting' : 'Connected now';
   return isBlocked ? 'Blocked' : 'Disconnected';
 }
+
+export interface PeersTabBlockButton {
+  /** 'blocked' rows show state only; unblocking stays in Peer History. */
+  kind: 'block' | 'blocked' | 'none';
+  label: string;
+  disabled: boolean;
+  title?: string;
+}
+
+/**
+ * The action a live Peers tab row offers. Blocking needs a confirm step
+ * (first click arms the button, second click blocks); an already-blocked
+ * address shows state only, with Unblock kept in Peer History.
+ */
+export function peersTabBlockButton(
+  ip: string,
+  isBlocked: boolean,
+  capability: PeerBlockCapability | null,
+  confirmPending: boolean,
+): PeersTabBlockButton {
+  if (!isBlockableIp(ip)) return { kind: 'none', label: '', disabled: true };
+  if (isBlocked) {
+    return {
+      kind: 'blocked',
+      label: 'Blocked',
+      disabled: true,
+      title: 'Blocked across all torrents — unblock in Peer History',
+    };
+  }
+  if (capability === 'RepeatedDisconnect') {
+    return confirmPending
+      ? { kind: 'block', label: 'Confirm block', disabled: false, title: 'Click again to block this IP across all torrents' }
+      : { kind: 'block', label: 'Block peer', disabled: false, title: 'Block this IP across all torrents' };
+  }
+  return {
+    kind: 'block',
+    label: 'Block peer',
+    disabled: true,
+    title:
+      capability === null
+        ? 'Checking whether the active engine can enforce blocks…'
+        : 'The active engine cannot enforce peer blocks',
+  };
+}
