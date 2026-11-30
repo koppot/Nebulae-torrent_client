@@ -480,11 +480,26 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build ${{ matrix.args }}
 
+      # Seal the macOS bundle with the ad-hoc identity (the owner's recorded
+      # decision: no Apple Developer Program, no keychain identity). Without
+      # this step tauri build leaves the bundle unsealed (v0.2.9 finding) and
+      # codesign --verify --deep --strict cannot pass on the released app.
+      # sign-macos-app.sh signs the nested helpers, verifies every nested
+      # image, signs the main executable and seals the bundle WITHOUT --deep,
+      # so the vendor Developer ID signatures of the bundled VLC/JRE images
+      # are preserved. Blocking for both macOS legs.
+      - name: Seal the macOS app bundle (ad-hoc)
+        if: runner.os == 'macOS'
+        run: |
+          APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
+          if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
+          ./scripts/sign-macos-app.sh "$APP_DIR" -
+
       # Dependency audit of every Mach-O image in the built app, a signature
       # check of each nested image, and a comparison of the bundled VLC and
-      # Transmission files with what the staging scripts recorded. No signing
-      # identity is configured here, so tauri build leaves the bundle itself
-      # unsealed; the script reports that as a note, it is not a failure. The
+      # Transmission files with what the staging scripts recorded. The sealing
+      # step above leaves the bundle sealed (ad-hoc, no signing identity is
+      # configured); verify-macos-app.sh proves it. The
       # x86_64 leg runs on the native Intel runner (macos-15-intel). This step is BLOCKING for both
       # legs. For the x86_64 leg it passes --expect-arch x86_64, and every
       # Mach-O file in the app must then be x86_64 only.
