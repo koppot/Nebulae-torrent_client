@@ -113,8 +113,8 @@
       "sha256": "26b644d7fb5310ab74a358944f76e6dbe847d224b6df633e20b6ba591bd80795"
     },
     "$TEMP/MicrosoftEdgeWebView2RuntimeInstaller.exe": {
-      "size": 294099168,
-      "sha256": "47bc51387aff95c1275ce38cfbbb5fbab99b43b33214049877bbcdbcc7a970d5"
+      "size": 294302984,
+      "sha256": "45769d66809a9652050f8a91ab5329881b65cc4123fe7c733841deefbef91bf6"
     },
     "WebView2Loader.dll": {
       "size": 160880,
