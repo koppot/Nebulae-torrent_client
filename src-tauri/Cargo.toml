@@ -111,3 +111,8 @@ raw-window-handle = "0.6"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+# Signs the fake feed's update payloads in the updater's background-check
+# tests with an in-test minisign-format keypair (formats per minisign-verify
+# 0.3.0, which the updater plugin uses for verification). Test-only: production
+# verification still uses the real embedded public key.
+ed25519-dalek = "2"
