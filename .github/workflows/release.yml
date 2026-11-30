@@ -731,8 +731,9 @@ jobs:
               TARGET_TAR="$DMG_NAME-app.tar.gz"
               TARGET_SIG="$DMG_NAME-app.tar.gz.sig"
               COPYFILE_DISABLE=1 tar -czf "$TARGET_TAR" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+              shasum -a 256 "$TARGET_TAR" > "$TARGET_TAR.sha256"
               pnpm exec tauri signer sign --app-version "$APP_VERSION" -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$TARGET_TAR"
-              UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_SIG")
+              UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_TAR.sha256" "$TARGET_SIG")
             fi
 
             python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
@@ -917,7 +918,8 @@ jobs:
           if [ -n "$APPIMAGE_TAR" ] && [ -n "$APPIMAGE_SIG" ]; then
             cp "$APPIMAGE_TAR" "Nebulae-Linux-x86_64.AppImage.tar.gz"
             cp "$APPIMAGE_SIG" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig"
-            UPLOAD_FILES+=("Nebulae-Linux-x86_64.AppImage.tar.gz" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig")
+            sha256sum "Nebulae-Linux-x86_64.AppImage.tar.gz" > "Nebulae-Linux-x86_64.AppImage.tar.gz.sha256"
+            UPLOAD_FILES+=("Nebulae-Linux-x86_64.AppImage.tar.gz" "Nebulae-Linux-x86_64.AppImage.tar.gz.sha256" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig")
           fi
 
           if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then
