@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Torrent Client by Asian DVD Club</strong><br>
-  <em>Native Desktop Application for Windows and macOS</em>
+  <em>Native Desktop Application for Windows, macOS, and Linux</em>
 </p>
 
 <p align="center">
@@ -14,9 +14,9 @@
   <a href="#core-features">Features</a> •
   <a href="#installation">Installation</a> •
   <a href="#packages">Packages</a> •
-  <a href="#internal-storage">Internal Storage</a> •
+  <a href="#internal-storage--diagnostics">Internal Storage</a> •
   <a href="#code-signing-policy">Code Signing Policy</a> •
-  <a href="#development">Development</a>
+  <a href="#local-development--build">Development</a>
 </p>
 
 ---
@@ -68,7 +68,7 @@ All published binaries, installers, and packages use the approved naming convent
 | **Windows x64** | `x86_64-pc-windows-gnu` | `Nebulae-Setup-x64.exe` (installer, installs `nebulae.exe`), `Nebulae-Windows-x64-portable.zip` (portable ZIP) |
 | **macOS Apple Silicon (M1/M2/M3/M4/M5)** | `aarch64-apple-darwin` | `Nebulae-macOS-arm64.dmg`, `Nebulae-macOS-arm64.dmg-app.zip` (`Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
 | **macOS Intel** | `x86_64-apple-darwin` | `Nebulae-macOS-x64.dmg`, `Nebulae-macOS-x64.dmg-app.zip` (`Nebulae.app`; macOS 11+, embedded Tailscale requires macOS 13+) |
-| **Linux x64** | `x86_64-unknown-linux-gnu` | `Nebulae-Linux-x86_64.deb`, `Nebulae-Linux-x86_64.rpm`, `Nebulae-Linux-x86_64.AppImage`, `nebulae-linux-x86_64` (standalone) |
+| **Linux x64** | `x86_64-unknown-linux-gnu` | `Nebulae-Linux-x86_64.deb` (`.deb` install + `ldd` tested on Ubuntu 22.04 and Debian 12), `Nebulae-Linux-x86_64.rpm` (`.rpm` install + `ldd` tested on Fedora 40; does not install natively on openSUSE Leap 15.6 in v0.2.9 — see [docs/linux.md](docs/linux.md)), `Nebulae-Linux-x86_64.AppImage`, `nebulae-linux-x86_64` (standalone) |
 | **Protocol Handler** | Cross-platform | `adc://` and `magnet:?` |
 
 ---

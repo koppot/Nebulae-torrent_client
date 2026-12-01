@@ -32,10 +32,10 @@ This guide provides step-by-step, beginner-friendly instructions for installing,
    - [Downloading Nebulae-macOS-x64.dmg](#downloading-nebulae-macos-x64dmg)
    - [Installation & Gatekeeper Walkthrough](#installation--gatekeeper-intel)
 5. [Linux x86_64 Installation (.deb, .rpm, .AppImage)](#4-linux-x86_64-installation-deb-rpm-appimage)
-   - [Supported Distributions & Baseline](#linux-supported-distributions)
+   - [Supported Distributions & Baseline](#linux-system-requirements)
    - [Debian, Ubuntu & Linux Mint (.deb)](#debian-ubuntu-and-linux-mint-deb)
    - [Fedora & Red Hat (.rpm)](#fedora-and-red-hat-rpm)
-   - [openSUSE (.rpm)](#opensuse-rpm)
+   - [openSUSE Leap 15.6 (.rpm — not supported in v0.2.9)](#opensuse-rpm)
    - [Portable AppImage](#portable-appimage)
    - [Linux Desktop Integration & File Pickers](#linux-desktop-integration)
    - [Uninstalling on Linux](#uninstalling-on-linux)
@@ -59,8 +59,8 @@ This guide provides step-by-step, beginner-friendly instructions for installing,
   - Windows Portable: **`Nebulae-Windows-x64-portable.zip`**
   - macOS Apple Silicon: **`Nebulae-macOS-arm64.dmg`** (`Nebulae-macOS-arm64.dmg-app.zip` archive)
   - macOS Intel: **`Nebulae-macOS-x64.dmg`** (`Nebulae-macOS-x64.dmg-app.zip` archive)
-  - Linux Debian/Ubuntu: **`Nebulae-Linux-x86_64.deb`**
-  - Linux Red Hat/Fedora/openSUSE: **`Nebulae-Linux-x86_64.rpm`**
+  - Linux Debian/Ubuntu: **`Nebulae-Linux-x86_64.deb`** (install + `ldd` tested on Ubuntu 22.04 & Debian 12, no GUI run)
+  - Linux Fedora/RHEL: **`Nebulae-Linux-x86_64.rpm`** (install + `ldd` tested on Fedora 40, no GUI run; does not install natively on openSUSE Leap 15.6 in v0.2.9 — see [Linux guide](linux.md))
   - Linux Portable: **`Nebulae-Linux-x86_64.AppImage`**
   - Linux Raw Executable: **`nebulae-linux-x86_64`**
 - **Startup Splash Screen**: On launch, Nebulae presents a startup splash screen displaying internal initialization progress and a community invitation to visit `asiandvdclub.org`. The splash screen can be skipped immediately or disabled in Settings.
@@ -292,7 +292,7 @@ For in-depth architectural notes, dependency trees, and display server troublesh
 
 | Specification | Requirement |
 | :--- | :--- |
-| **Operating System** | Ubuntu 22.04+, Debian 12+, Linux Mint 21+, Fedora 38+, openSUSE Leap 15.6+ |
+| **Operating System** | **Audit-tested (install + `ldd` only, no GUI run, under amd64 emulation on arm64):** Ubuntu 22.04 & Debian 12 (`.deb`), Fedora 40 (`.rpm`). **Untested:** Ubuntu 24.04+, Linux Mint 21+, Fedora 38–39/41+. **Not supported in v0.2.9:** openSUSE Leap 15.6 (`.rpm` fails `zypper` on missing `webkit2gtk4.1`) |
 | **Architecture** | 64-bit x86 (`x86_64` / `amd64`) |
 | **Desktop Environment** | GNOME, KDE Plasma, XFCE, Cinnamon, MATE, or Sway/wlroots (X11 or Wayland) |
 | **Core Libraries** | WebKitGTK 4.1 (`libwebkit2gtk-4.1.so.0`; `.deb` declares `libwebkit2gtk-4.1-0 \| libwebkit2gtk-4.0-37`, `.rpm` requires `webkit2gtk4.1`), GTK 3, Ayatana AppIndicator, OpenSSL |
@@ -326,13 +326,19 @@ For in-depth architectural notes, dependency trees, and display server troublesh
 
 ---
 
-### openSUSE (`.rpm`)
+<a name="opensuse-rpm"></a>
+### openSUSE Leap 15.6 (`.rpm` — Not Supported in v0.2.9)
 
-1. Download **`Nebulae-Linux-x86_64.rpm`** from GitHub Releases.
-2. Install using Zypper:
-   ```bash
-   sudo zypper --non-interactive install --allow-unsigned-rpm ./Nebulae-Linux-x86_64.rpm
-   ```
+The `v0.2.9` `.rpm` package does **not** install cleanly on openSUSE Leap 15.6: `zypper` fails with `nothing provides 'webkit2gtk4.1'` because the `.rpm` declares the Fedora package name rather than Leap's `libwebkit2gtk-4_1-0`.
+
+**Container-tested manual workaround** (verified in a throwaway `opensuse/leap:15.6` `linux/amd64` container under emulation for install and `ldd /usr/bin/nebulae` with zero missing libraries; no GUI launch tested):
+
+```bash
+sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg-2-2 libopenssl3
+sudo rpm -ivh --nodeps ./Nebulae-Linux-x86_64.rpm
+```
+
+Alternatively, `Nebulae-Linux-x86_64.AppImage` avoids system `.rpm` dependency resolution (runtime untested on Leap 15.6).
 
 ---
 
@@ -356,7 +362,7 @@ For in-depth architectural notes, dependency trees, and display server troublesh
   ```bash
   sudo apt install ./Nebulae-Linux-x86_64.deb
   ```
-- **Fedora, RHEL & openSUSE (.rpm)**: Native RPM installations are managed by `dnf` or `zypper`:
+- **Fedora / RHEL (.rpm)**: Native RPM installations are managed by `dnf` (note: openSUSE Leap 15.6 is not supported by the `v0.2.9` `.rpm`):
   ```bash
   sudo dnf upgrade ./Nebulae-Linux-x86_64.rpm
   ```
@@ -384,9 +390,9 @@ For in-depth architectural notes, dependency trees, and display server troublesh
   ```bash
   sudo dnf remove nebulae
   ```
-- **openSUSE**:
+- **openSUSE (if installed via manual `--nodeps` workaround)**:
   ```bash
-  sudo zypper remove nebulae
+  sudo rpm -e nebulae
   ```
 - **Purge User Data & Logs**:
   ```bash
