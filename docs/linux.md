@@ -15,8 +15,8 @@ This document details the Linux architecture, pinned build baseline, distributio
 Compiling on modern Linux distributions (such as Ubuntu 24.04 or Fedora 40) dynamically links against GLIBC 2.38 or GLIBC 2.39. Binaries compiled against GLIBC 2.38+ fail immediately on Ubuntu 22.04 (GLIBC 2.35) and Debian 12 (GLIBC 2.36) with missing symbol errors (`GLIBC_2.38 not found`).
 
 By pinning the official release build container to Ubuntu 22.04 LTS:
-- The compiled binaries link against GLIBC 2.35.
-- The resulting packages run natively across Ubuntu 22.04, Ubuntu 24.04, Debian 12+, Linux Mint 21+, Fedora 38+, openSUSE Leap 15.6+, and modern rolling releases without modification.
+- The compiled binaries link against GLIBC 2.35 rather than newer host `GLIBC_2.38+` symbols.
+- In `v0.2.9`, container audits verified clean package install and `ldd` resolution (no GUI launch; run under `amd64` emulation on `arm64`) for `.deb` on Ubuntu 22.04 and Debian 12 and `.rpm` on Fedora 40. The `v0.2.9` `.rpm` does **not** install on openSUSE Leap 15.6 (`zypper` fails with `nothing provides 'webkit2gtk4.1'`).
 
 ---
 
@@ -28,12 +28,12 @@ Each target platform is classified according to the following taxonomy:
 
 | Platform / Distribution | Minimum Version | Package Type | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Ubuntu Desktop** | 22.04 LTS | `.deb`, `.AppImage` | **Launch tested** | Clean install, Xvfb launch, XDG init, shutdown, and uninstall verified on build runner. |
-| **Ubuntu Desktop** | 24.04 LTS | `.deb`, `.AppImage` | **Installation tested** | Package dependency resolution and installation verified in container test suite. |
-| **Debian GNU/Linux** | 12 (Bookworm) | `.deb`, `.AppImage` | **Installation tested** | Clean package install and removal verified in multi-distro test suite. |
-| **Linux Mint** | 21 (Vanessa) / 22 | `.deb`, `.AppImage` | **Installation tested** | Shares Ubuntu/Debian package baseline and GTK3/Cinnamon desktop stack. |
-| **Fedora Workstation** | 40+ | `.rpm` | **Installation tested** | RPM metadata, architecture, and DNF install verification tested. |
-| **openSUSE Leap** | 15.6 / Tumbleweed | `.rpm` | **Installation tested** | RPM dependency compatibility and Zypper installation tested. |
+| **Ubuntu Desktop** | 22.04 LTS | `.deb` | **Install & `ldd` tested** | `.deb` install and `ldd` verified (no GUI run; under `amd64` emulation on `arm64`). `.AppImage` not runtime-tested. |
+| **Ubuntu Desktop** | 24.04 LTS | `.deb`, `.AppImage` | **Untested** | Not tested in `v0.2.9` audits; shares Ubuntu 22.04 `.deb` baseline. |
+| **Debian GNU/Linux** | 12 (Bookworm) | `.deb` | **Install & `ldd` tested** | `.deb` install and `ldd` verified (no GUI run; under `amd64` emulation on `arm64`). `.AppImage` not runtime-tested. |
+| **Linux Mint** | 21 (Vanessa) / 22 | `.deb`, `.AppImage` | **Untested** | Not tested in `v0.2.9` audits; shares Ubuntu/Debian package baseline. |
+| **Fedora Workstation** | 40 | `.rpm` | **Install & `ldd` tested** | `.rpm` install and `ldd` verified (no GUI run; under `amd64` emulation on `arm64`). |
+| **openSUSE Leap** | 15.6 | `.rpm` | **Not supported in v0.2.9** | Live `.rpm` fails `zypper` install (`nothing provides 'webkit2gtk4.1'`; Leap packages `libwebkit2gtk-4_1-0`). See section 4 for container-tested `--nodeps` workaround (`install` + `ldd` only, no GUI run). Tumbleweed untested. |
 | **Arch Linux / Manjaro** | Rolling | `.AppImage`, Standalone | **Untested** | Untested in container suite; portable AppImage or binary recommended. |
 | **Linux 32-bit (i686)** | Any | N/A | **Unsupported** | 32-bit x86 is not supported; modern WebKitGTK and Rust targets require 64-bit. |
 | **Linux ARM64 (aarch64)**| Any | N/A | **Untested** | Architecture build pipeline currently scoped to x86_64. |
@@ -57,7 +57,7 @@ Every release publishes four official Linux artifacts:
      - `libssl3 | libssl1.1`
 
 2. **RPM Package (`Nebulae-Linux-x86_64.rpm`)**:
-   - Native RPM package for Fedora, RHEL, CentOS Stream, and openSUSE.
+   - Native RPM package built with Fedora dependency naming (`install` + `ldd` tested on Fedora 40; does **not** install via `zypper` on openSUSE Leap 15.6 in `v0.2.9`).
    - Declared dependencies:
      - `webkit2gtk4.1`
      - `gtk3`
@@ -101,11 +101,18 @@ sudo dnf install ./Nebulae-Linux-x86_64.rpm
 
 ---
 
-### openSUSE Leap & Tumbleweed (`.rpm`)
+### openSUSE Leap 15.6 (`.rpm` — Not Supported in v0.2.9)
+
+The `v0.2.9` `.rpm` does **not** install natively on openSUSE Leap 15.6: `zypper` rejects it with `nothing provides 'webkit2gtk4.1'` because the package specifies the Fedora package name while Leap ships `libwebkit2gtk-4_1-0`.
+
+**Container-tested manual workaround** (tested in a throwaway `opensuse/leap:15.6` `linux/amd64` Docker container under `amd64` emulation on `arm64`: package installation and `ldd /usr/bin/nebulae` resolved with zero missing libraries; no GUI launch tested):
 
 ```bash
-sudo zypper --non-interactive install --allow-unsigned-rpm ./Nebulae-Linux-x86_64.rpm
+sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg-2-2 libopenssl3
+sudo rpm -ivh --nodeps ./Nebulae-Linux-x86_64.rpm
 ```
+
+Tumbleweed was not tested.
 
 ---
 
@@ -200,9 +207,9 @@ sudo dpkg --purge nebulae
 sudo dnf remove nebulae
 ```
 
-### openSUSE:
+### openSUSE (if installed via manual `--nodeps` workaround):
 ```bash
-sudo zypper remove nebulae
+sudo rpm -e nebulae
 ```
 
 ### Clean Purge (Remove User Torrent Data & Logs):
