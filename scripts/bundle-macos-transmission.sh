@@ -237,7 +237,11 @@ if [ -n "$DECLARED_MIN_MACOS" ]; then
     if [ -n "$MINOS_REPORT" ]; then
         echo "WARNING: some bundled images need a newer macOS than the declared minimum (${DECLARED_MIN_MACOS}):"
         printf '%s\n' "$MINOS_REPORT"
-        if [ "${NEBULAE_ENFORCE_MINOS:-0}" = "1" ]; then
+        ENFORCE_MINOS="${NEBULAE_ENFORCE_MINOS:-}"
+        if [ -z "$ENFORCE_MINOS" ] && [ "${CI:-}" = "true" ]; then
+            ENFORCE_MINOS="1"
+        fi
+        if [ "${ENFORCE_MINOS:-0}" = "1" ]; then
             echo "ERROR: NEBULAE_ENFORCE_MINOS=1"
             exit 1
         fi

@@ -168,16 +168,32 @@ export ANT_HOME
 export PATH="$ANT_HOME/bin:$PATH"
 echo "    $(ant -version 2>&1)"
 
-# Homebrew gettext supplies libintl, which VLC's Blu-ray access module needs and
-# macOS does not provide.
-GETTEXT_PREFIX="${GETTEXT_PREFIX:-$(brew --prefix gettext 2>/dev/null || true)}"
-[ -n "$GETTEXT_PREFIX" ] && [ -f "$GETTEXT_PREFIX/lib/libintl.dylib" ] || fail "Homebrew gettext (libintl) not found; run: brew install gettext"
+# Build macOS 11.0-targeted dependencies (gettext/libintl, libpng, freetype without
+# brotli/harfbuzz, fontconfig, libudfread) BEFORE building libbluray and VLC so neither
+# libbluray nor liblibbluray_plugin ever links Homebrew's brotli or 26.0 bottles.
+DEPS_DIR="$REPO_ROOT/src-tauri/macos-deps-11"
+step "Ensuring macOS ${MIN_MACOS}-targeted dependencies in ${DEPS_DIR#"$REPO_ROOT"/}"
+mkdir -p "$DEPS_DIR"
+"$SCRIPT_DIR/build-macos-deps-11.sh" --out-dir "$DEPS_DIR" >"$DEPS_DIR/build-deps.log" 2>&1 || {
+    echo "ERROR: build-macos-deps-11.sh failed. Log tail:" >&2
+    tail -n 100 "$DEPS_DIR/build-deps.log" >&2 || true
+    exit 1
+}
+GETTEXT_PREFIX="${GETTEXT_PREFIX:-$DEPS_DIR}"
+[ -f "$GETTEXT_PREFIX/lib/libintl.dylib" ] && [ -f "$GETTEXT_PREFIX/include/libintl.h" ] \
+    || fail "macos-deps-11 gettext (libintl) not found under $GETTEXT_PREFIX"
 BISON_PREFIX="$(brew --prefix bison 2>/dev/null || true)"
 if [ -n "$BISON_PREFIX" ] && [ -x "$BISON_PREFIX/bin/bison" ]; then
     export PATH="$BISON_PREFIX/bin:$PATH"
 fi
+export PKG_CONFIG_PATH="$DEPS_DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 for pc in libudfread fontconfig freetype2 libxml-2.0; do
-    pkg-config --exists "$pc" || fail "pkg-config cannot find $pc; run: brew install libudfread fontconfig freetype"
+    pkg-config --exists "$pc" || fail "pkg-config cannot find $pc"
+done
+for pc in libudfread fontconfig freetype2; do
+    pc_prefix="$(pkg-config --variable=prefix "$pc")"
+    [ "$pc_prefix" = "$DEPS_DIR" ] \
+        || fail "pkg-config resolved $pc from '$pc_prefix', expected '$DEPS_DIR' (would leak Homebrew dependencies)"
 done
 if ! pkg-config --atleast-version=1.2.0 libudfread; then
     fail "libudfread $(pkg-config --modversion libudfread) found, libbluray $LIBBLURAY_VERSION needs 1.2.0 or newer"
@@ -267,6 +283,7 @@ run_logged vlc-configure "$VLC_SRC/configure" --prefix="$WORK/vlc-${VLC_VERSION}
     --disable-qt --disable-lua --disable-vdpau --disable-wayland --disable-sparkle \
     --disable-avcodec --disable-avformat --disable-swscale --disable-postproc \
     --enable-vlc --enable-bluray --with-macosx-version-min="$MIN_MACOS" \
+    CPPFLAGS="-I$GETTEXT_PREFIX/include" \
     CFLAGS="-O2 -g0 $PREFIX_MAPS" CXXFLAGS="-O2 -g0 $PREFIX_MAPS" OBJCFLAGS="-O2 -g0 $PREFIX_MAPS"
 JOBS="$(sysctl -n hw.ncpu)"
 # The default target of compat/, src/ and lib/ builds only that directory's
@@ -315,6 +332,13 @@ if grep -qE "/libbluray/[0-9.]+/|/opt/libbluray/" <<<"$PLUGIN_LIBS"; then
     fail "the Blu-ray plugin is linked to Homebrew's libbluray as well:
 $PLUGIN_LIBS"
 fi
+for checked_img in "$LB_DYLIB" "$BLURAY_PLUGIN"; do
+    CHECKED_LIBS="$(otool -L "$checked_img")"
+    if grep -qiE "libbrotli|/opt/homebrew|/usr/local/(Cellar|opt)/" <<<"$CHECKED_LIBS"; then
+        fail "$(basename "$checked_img") leaks brotli or a Homebrew library:
+$CHECKED_LIBS"
+    fi
+done
 echo "    the Blu-ray plugin links $LB_DYLIB"
 
 # --- 4. Build record --------------------------------------------------------------

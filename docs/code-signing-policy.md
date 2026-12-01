@@ -48,15 +48,15 @@ All release history and commit history are visible in the public repository: <ht
 
 Nebulae is local-first and does not include analytics or telemetry: [Privacy & Security Architecture](privacy.md).
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (for example: connecting to a tracker, downloading a torrent, fetching a poster image the user added, or checking for signed updates when enabled).
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (for example: connecting to a tracker, downloading a torrent, fetching a poster image the user added, or checking the release metadata endpoint on startup).
 
 ## Software updates & silent-update conditions
 
 The updater is built to satisfy the silent-update conditions used by open-source code-signing programs — drafted against the SignPath Foundation OSS terms (*"Applications that update themselves silently must allow users to disable this behavior. A notification must be displayed to the user that an update will be applied, e.g. in the installer"*) and enforced regardless of which provider, if any, is onboarded:
 
 1. **Installer Notification**: The Windows NSIS installer displays a visible disclosure during setup notifying users that Nebulae applies signed updates silently in the background, and states where this behavior can be adjusted.
-2. **User Control & One-Time Consent**: A clear toggle labeled *"Automatically keep Nebulae updated (recommended)"* is provided in **Settings → Options (Behavior)**. Users can disable auto-updates at any time with a single click.
-3. **Zero Phone-Home When Disabled**: When disabled, the update subsystem executes an immediate return before creating any network socket or issuing any DNS lookup. Zero network requests or telemetry packets are transmitted.
+2. **User Control & One-Time Consent**: A clear toggle labeled *"Automatically keep Nebulae updated (recommended)"* is provided in **Settings → Options (Behavior)**. Users can disable automatic update downloads at any time with a single click.
+3. **Version-Check-Only Mode When Disabled**: When unchecked, Nebulae still performs the read-only startup check of `latest.json` to report release availability in Settings, but skips downloading, verifying, or staging any update binary in the background.
 4. **Staged Quiet Installation**: Updates download in the background without popups or transfer interruptions, and stage to apply strictly upon natural application quit.
 5. **Cryptographic Signatures**: All updater bundles are cryptographically signed with Minisign (`.sig`) covering final artifact bytes and verified prior to extraction.
 

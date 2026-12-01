@@ -101,10 +101,6 @@ Resources/resources/vlc/lib/libvlc.dylib	rebuilt: 22 bytes differ with the signa
 Resources/resources/vlc/licenses/vlc-3.0.23/bluray-menu-first.patch	bundled patch equals patches/vlc-3.0.23/bluray-menu-first.patch at this commit (sha256 da8b4115...)
 Resources/resources/vlc/plugins/liblibbluray_plugin.dylib	plugin rebuilt from patches/vlc-3.0.23/bluray-menu-first.patch (changed since eaf1553, AACS handling); exported symbols and dependencies identical (measured)
 _CodeSignature/CodeResources	ad-hoc seal (release policy) instead of the baseline Apple Development seal
-Resources/resources/vlc/lib/libbrotlicommon.1.dylib	added since baseline: brotli 1.2.1 Homebrew bottles newly bundled with the rebuilt VLC 3.0.23/libbluray runtime (license README lists them; CI MINOS advice non-fatal, signatures verified in runs 46293073347/46306711811)
-Resources/resources/vlc/lib/libbrotlidec.1.dylib	added since baseline: brotli 1.2.1 Homebrew bottles newly bundled with the rebuilt VLC 3.0.23/libbluray runtime (license README lists them; CI MINOS advice non-fatal, signatures verified in runs 46293073347/46306711811)
-Resources/resources/vlc/licenses/brotli-1.2.1/LICENSE	added since baseline: license file of the newly bundled brotli 1.2.1 bottles
-Resources/resources/vlc/licenses/README.txt	regenerated with the rebuilt runtime: documents the newly bundled brotli 1.2.1 files (measured diff is exactly those lines)
 Info.plist	additive metadata: ISO Disc Image document-type declaration (commit 9af3c04) and version metadata; measured diff is exactly that dict
 Resources/resources/vlc/lib/libbluray.4.dylib	libbluray 1.5.0 rebuilt in the staged runtime since the baseline was measured; relocated and signature-verified by the CI verify steps
 Resources/resources/vlc/plugins/libvideotoolbox_plugin.dylib	plugin rebuilt from patches/vlc-3.0.23 and ad-hoc re-signed since 1989ad3; CI-verified valid signature (runs 46293073347/46306711811)

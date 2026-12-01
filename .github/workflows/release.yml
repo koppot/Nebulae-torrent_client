@@ -282,6 +282,8 @@ jobs:
       # to the unmodified official VLC. Not run on Intel hardware: UNVERIFIED.
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           ./scripts/bundle-macos-vlc.sh "${{ matrix.target }}"
           ls src-tauri/resources/vlc
@@ -424,12 +426,23 @@ jobs:
           LISTING="$(unsquashfs -l /tmp/appimage-payload.squashfs 2>&1 || true)"
           printf '%s\n' "$LISTING" | grep -q "resources/engine/transmission/transmission-daemon" || { echo "ERROR: transmission-daemon missing from repacked AppImage"; exit 1; }
           echo "SUCCESS: engine injected into $APPIMAGE_PATH"
+          APP_VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
           cd "$(dirname "$APPIMAGE_PATH")"
           NAME="$(basename "$APPIMAGE_PATH")"
-          # Regenerate the updater payload from the INJECTED AppImage so
-          # auto-updates ship the bundled player and engine, then re-sign it.
-          tar -czf "$NAME.tar.gz" "$NAME"
-          pnpm tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$NAME.tar.gz"
+          TARGET_APPIMAGE="Nebulae-Linux-x86_64.AppImage"
+          TARGET_TAR="$TARGET_APPIMAGE.tar.gz"
+          rm -f *.AppImage.tar.gz *.AppImage.tar.gz.sig *.AppImage.tar.gz.sha256
+          # Regenerate the updater payload from the INJECTED AppImage under the
+          # final release filename so the signature's trusted comment records
+          # file:Nebulae-Linux-x86_64.AppImage.tar.gz and version:$APP_VERSION.
+          if [ "$NAME" != "$TARGET_APPIMAGE" ]; then
+            cp "$NAME" "$TARGET_APPIMAGE"
+          fi
+          tar -czf "$TARGET_TAR" "$TARGET_APPIMAGE"
+          if [ "$NAME" != "$TARGET_APPIMAGE" ]; then
+            rm -f "$TARGET_APPIMAGE"
+          fi
+          pnpm exec tauri signer sign --app-version "$APP_VERSION" -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$TARGET_TAR"
 
       # Direct build (replaces tauri-action, which also created the release
       # and uploaded raw, unrenamed bundles alongside the canonical renamed
@@ -505,6 +518,8 @@ jobs:
       # Mach-O file in the app must then be x86_64 only.
       - name: Verify the macOS app bundle
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
           if [ -z "$APP_DIR" ]; then echo "::error::Nebulae.app was not produced"; exit 1; fi
@@ -659,6 +674,8 @@ jobs:
         if: runner.os == 'macOS'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
           APP_DIR=$(find src-tauri/target -name "Nebulae.app" -type d | head -n 1)
@@ -701,15 +718,22 @@ jobs:
               UPLOAD_FILES+=("$APP_ZIP" "$APP_ZIP.sha256")
             fi
 
-            # Collect Tauri updater bundles
-            UPDATER_TAR=$(find src-tauri/target -name "*.app.tar.gz" -o -name "Nebulae.app.tar.gz" -o -name "*.tar.gz" | head -n 1)
-            UPDATER_SIG=$(find src-tauri/target -name "*.app.tar.gz.sig" -o -name "Nebulae.app.tar.gz.sig" -o -name "*.tar.gz.sig" | head -n 1)
-            if [ -n "$UPDATER_TAR" ] && [ -n "$UPDATER_SIG" ]; then
+            # Build and sign the Tauri updater payload from the ALREADY-SEALED
+            # Nebulae.app so auto-updates ship the sealed bundle and carry
+            # version:$APP_VERSION in the trusted comment (tauri build's own
+            # .app.tar.gz is produced before sign-macos-app.sh seals the app).
+            if [ -n "$APP_DIR" ]; then
+              if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+                echo "::error::TAURI_SIGNING_PRIVATE_KEY is unset; cannot sign macOS updater payload"
+                exit 1
+              fi
+              APP_VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
               TARGET_TAR="$DMG_NAME-app.tar.gz"
               TARGET_SIG="$DMG_NAME-app.tar.gz.sig"
-              cp "$UPDATER_TAR" "$TARGET_TAR"
-              cp "$UPDATER_SIG" "$TARGET_SIG"
-              UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_SIG")
+              COPYFILE_DISABLE=1 tar -czf "$TARGET_TAR" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+              shasum -a 256 "$TARGET_TAR" > "$TARGET_TAR.sha256"
+              pnpm exec tauri signer sign --app-version "$APP_VERSION" -k "$TAURI_SIGNING_PRIVATE_KEY" "$(pwd)/$TARGET_TAR"
+              UPLOAD_FILES+=("$TARGET_TAR" "$TARGET_TAR.sha256" "$TARGET_SIG")
             fi
 
             python3 scripts/verify-release-provenance.py --sha "$APPROVED_SHA" --record-env BUILD_RECORD_JSON --require-head "${UPLOAD_FILES[@]}"
@@ -887,12 +911,15 @@ jobs:
           fi
 
           # Collect Tauri updater bundles for AppImage
-          APPIMAGE_TAR=$(find src-tauri/target -name "*.AppImage.tar.gz" -o -name "*appimage*.tar.gz" | head -n 1)
-          APPIMAGE_SIG=$(find src-tauri/target -name "*.AppImage.tar.gz.sig" -o -name "*appimage*.tar.gz.sig" | head -n 1)
+          APPIMAGE_TAR=$(find src-tauri/target -name "Nebulae-Linux-x86_64.AppImage.tar.gz" | head -n 1)
+          [ -n "$APPIMAGE_TAR" ] || APPIMAGE_TAR=$(find src-tauri/target -name "*.AppImage.tar.gz" -o -name "*appimage*.tar.gz" | head -n 1)
+          APPIMAGE_SIG=$(find src-tauri/target -name "Nebulae-Linux-x86_64.AppImage.tar.gz.sig" | head -n 1)
+          [ -n "$APPIMAGE_SIG" ] || APPIMAGE_SIG=$(find src-tauri/target -name "*.AppImage.tar.gz.sig" -o -name "*appimage*.tar.gz.sig" | head -n 1)
           if [ -n "$APPIMAGE_TAR" ] && [ -n "$APPIMAGE_SIG" ]; then
             cp "$APPIMAGE_TAR" "Nebulae-Linux-x86_64.AppImage.tar.gz"
             cp "$APPIMAGE_SIG" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig"
-            UPLOAD_FILES+=("Nebulae-Linux-x86_64.AppImage.tar.gz" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig")
+            sha256sum "Nebulae-Linux-x86_64.AppImage.tar.gz" > "Nebulae-Linux-x86_64.AppImage.tar.gz.sha256"
+            UPLOAD_FILES+=("Nebulae-Linux-x86_64.AppImage.tar.gz" "Nebulae-Linux-x86_64.AppImage.tar.gz.sha256" "Nebulae-Linux-x86_64.AppImage.tar.gz.sig")
           fi
 
           if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then

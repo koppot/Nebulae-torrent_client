@@ -150,6 +150,8 @@ jobs:
       # --- Media playback bundling (libVLC & JRE) -----------------------------
       - name: Bundle libVLC (macOS)
         if: runner.os == 'macOS'
+        env:
+          NEBULAE_ENFORCE_MINOS: '1'
         run: |
           ./scripts/bundle-macos-vlc.sh "${{ matrix.target }}"
           ls src-tauri/resources/vlc
