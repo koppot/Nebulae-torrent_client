@@ -327,12 +327,16 @@ def main() -> int:
             checked = missing = wrong = 0
             for row in rows:
                 rel = (row.get("path") or "").replace("\\", "/")
-                if not rel or rel.startswith("$PLUGINSDIR") or rel == "uninstall.exe":
-                    continue  # per-build NSIS runtime
+                if (
+                    not rel
+                    or rel.startswith("$PLUGINSDIR")
+                    or rel in ("uninstall.exe", "resources/build-manifest.json")
+                ):
+                    continue  # per-build NSIS runtime or generated build manifest
                 base = row.get("sha256_pub") or ""
                 p = root / rel
                 if not p.is_file():
-                    # present-in-0.2.8 app files must still exist (deny-list rows excepted)
+                    # present-in-baseline app files must still exist (deny-list rows excepted)
                     if base and rel.startswith("resources/vlc/") and Path(rel).name in (
                         [Path(x).name for x in exp["deny_absent"]]
                         + [Path(x).name for x in exp["forbidden"]["basename_any_depth"]]
@@ -340,14 +344,14 @@ def main() -> int:
                         continue
                     if base:
                         missing += 1
-                        rep.add(f"manifest {rel}", False, "present in 0.2.8, MISSING now")
+                        rep.add(f"manifest {rel}", False, "present in baseline manifest, MISSING now")
                     continue
                 if base and rel.startswith("resources/") and not rel.startswith(
                         ("resources/vlc/plugins/", "resources/vlc/locale/")):
                     checked += 1
                     if sha256(p) != base:
                         wrong += 1
-                        rep.add(f"manifest {rel}", False, "hash differs from 0.2.8 baseline")
+                        rep.add(f"manifest {rel}", False, "hash differs from baseline manifest")
             rep.add("manifest cross-check", missing == 0 and wrong == 0,
                     f"{checked} hashes compared, {missing} missing, {wrong} differing")
 
