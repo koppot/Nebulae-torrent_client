@@ -555,6 +555,13 @@ pub fn save_user_settings(
     // Mark minimize_to_tray as explicitly acknowledged/saved so future migrations do not override it
     let _ = db.set_setting("minimize_to_tray_migrated_v028", "true");
 
+    // Grant runtime asset protocol access to the saved download directories
+    // (never whole drive roots).
+    crate::utils::asset_scope::allow_asset_dir(&_app, &settings.download_directory);
+    for recent in &settings.recent_download_directories {
+        crate::utils::asset_scope::allow_asset_dir(&_app, recent);
+    }
+
     // Apply all session settings to the live engine immediately so the user
     // does not have to restart the daemon for changes to take effect.
     // The settings are stored, so a failure here does not fail the save (the next

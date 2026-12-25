@@ -6294,7 +6294,7 @@ pub fn auto_heal_external_media_posters(items: &mut [ExternalMedia]) -> bool {
     mutated
 }
 
-fn read_external_store(app: &tauri::AppHandle) -> Vec<ExternalMedia> {
+pub(crate) fn read_external_store(app: &tauri::AppHandle) -> Vec<ExternalMedia> {
     let Ok(store) = external_media_path(app) else {
         return Vec::new();
     };
@@ -6517,7 +6517,11 @@ pub fn add_external_media(
             .unwrap_or(0),
         poster_url: None,
     });
-    write_external_store(&app, &items)
+    let res = write_external_store(&app, &items);
+    if res.is_ok() {
+        crate::utils::asset_scope::allow_asset_dir(&app, &path);
+    }
+    res
 }
 
 /// List the collection; entries whose source path no longer exists are
@@ -6551,6 +6555,7 @@ pub async fn list_external_media(
                 continue;
             }
             m.path = release_root_of(&m.path);
+            crate::utils::asset_scope::allow_asset_dir(&app, &m.path);
             let key = m.path.trim().to_lowercase().replace('\\', "/");
             if seen_live_paths.insert(key) {
                 live.push(m);
@@ -6636,6 +6641,9 @@ pub async fn list_external_media(
                 });
 
                 let path_exists = std::path::Path::new(&norm_path).exists();
+                if path_exists {
+                    crate::utils::asset_scope::allow_asset_dir(&app, &norm_path);
+                }
                 let kind = if path_exists {
                     classify_external(&norm_path)
                 } else {
@@ -6773,7 +6781,11 @@ pub fn set_external_media_metadata_and_poster(
             poster_url,
         });
     }
-    write_external_store(&app, &items)
+    let res = write_external_store(&app, &items);
+    if res.is_ok() {
+        crate::utils::asset_scope::allow_asset_dir(&app, &path);
+    }
+    res
 }
 
 /// Update the display title of an external media item.

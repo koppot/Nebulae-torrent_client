@@ -810,6 +810,7 @@ pub async fn get_torrent_details(
 
 #[tauri::command]
 pub async fn add_torrent(
+    app: tauri::AppHandle,
     source: String,
     download_dir: Option<String>,
     bytes: Option<Vec<u8>>,
@@ -817,6 +818,9 @@ pub async fn add_torrent(
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         if let Some(raw) = bytes {
             if !raw.is_empty() {
@@ -831,12 +835,16 @@ pub async fn add_torrent(
 
 #[tauri::command]
 pub async fn add_torrent_bytes(
+    app: tauri::AppHandle,
     bytes: Vec<u8>,
     download_dir: Option<String>,
     engine: State<'_, SharedEngine>,
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         engine.add_torrent_from_bytes(&bytes, download_dir.as_deref())
     })
@@ -899,11 +907,15 @@ pub struct StagedTorrentAdd {
 
 #[tauri::command]
 pub async fn add_torrent_staged(
+    app: tauri::AppHandle,
     staged: StagedTorrentAdd,
     engine: State<'_, SharedEngine>,
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(staged.download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         // 1. Add PAUSED so nothing downloads before the content is correct.
         let id = match staged.bytes {
@@ -2535,8 +2547,8 @@ fn linux_pick_file(title: &str, filter: Option<(&str, &str)>) -> Result<Option<S
 }
 
 #[tauri::command]
-pub async fn select_download_directory() -> Result<Option<String>, String> {
-    tokio::task::spawn_blocking(|| {
+pub async fn select_download_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let picked: Option<String> = tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
         #[cfg(target_os = "macos")]
         {
             let script = r#"
@@ -2576,7 +2588,11 @@ pub async fn select_download_directory() -> Result<Option<String>, String> {
         }
     })
     .await
-    .map_err(|e| format!("Directory picker task error: {e}"))?
+    .map_err(|e| format!("Directory picker task error: {e}"))??;
+    if let Some(ref dir) = picked {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
+    Ok(picked)
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

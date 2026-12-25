@@ -421,6 +421,7 @@ pub fn run() {
             }
             commands::media::maybe_autoplay(app.handle());
             commands::torrent::register_app_handle(app.handle());
+            utils::asset_scope::allow_initial_asset_dirs(app.handle(), &db);
 
             // Start-minimized (owner setting): hide the window when the app
             // was launched by the OS autostart entry with --minimized.
