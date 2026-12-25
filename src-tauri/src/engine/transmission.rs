@@ -1456,6 +1456,48 @@ pub fn run_librqbit_migration(
     let _ = db.set_setting("transmission_migration_completed", "true");
 }
 
+pub(crate) fn is_absolute_engine_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    trimmed.starts_with('/')
+        || trimmed.starts_with("\\\\")
+        || (trimmed.len() >= 3
+            && trimmed.as_bytes()[0].is_ascii_alphabetic()
+            && trimmed.as_bytes()[1] == b':'
+            && matches!(trimmed.as_bytes()[2], b'\\' | b'/'))
+}
+
+pub(crate) fn apply_incomplete_dir_rpc(
+    rpc: &TransmissionRpcClient,
+    enabled: bool,
+    dir: &str,
+) -> Option<String> {
+    use serde_json::json;
+    if !enabled {
+        // Never send an empty or relative incomplete-dir when disabled;
+        // Transmission 4.x rejects the entire session-set call if it is.
+        if let Err(e) = rpc.session_set(json!({ "incomplete-dir-enabled": false })) {
+            return Some(format!("incomplete-dir-enabled: {e}"));
+        }
+        return None;
+    }
+    let trimmed = dir.trim();
+    if !is_absolute_engine_path(trimmed) {
+        return Some(format!(
+            "incomplete-dir ignored because path is not absolute: '{trimmed}'"
+        ));
+    }
+    if let Err(e) = rpc.session_set(json!({
+        "incomplete-dir": trimmed,
+        "incomplete-dir-enabled": true,
+    })) {
+        return Some(format!("incomplete-dir: {e}"));
+    }
+    None
+}
+
 /// Ports to test, in order. A user-chosen port is tested alone; otherwise the
 /// automatic search tries a few nearby ports after the configured one.
 fn negotiation_candidates(configured: u16, user_chosen: bool) -> Vec<u16> {
@@ -4498,17 +4540,16 @@ impl TorrentEngine for TransmissionTorrentEngine {
         }
 
         // 2. Push supported session-set keys to the live running engine.
-        self.rpc_client.session_set(json!({
+        // A failure on one setting must never block the remaining settings or
+        // the listening port push (Step 2b) from reaching the daemon.
+        let mut apply_warnings: Vec<String> = Vec::new();
+        if let Err(e) = self.rpc_client.session_set(json!({
             // Peer connectivity
             "peer-limit-per-torrent":   peer_per_torrent,
             "peer-limit-global":        peer_global,
 
             // Disk cache (throughput-critical)
             "cache-size-mb":            cache_mb_eff,
-
-            // Storage
-            "incomplete-dir":           settings.temp_incomplete_directory,
-            "incomplete-dir-enabled":   settings.use_temp_incomplete_dir,
 
             // Default trackers
             "default-trackers":         settings.default_trackers_list,
@@ -4543,7 +4584,21 @@ impl TorrentEngine for TransmissionTorrentEngine {
             // External completion script
             "script-torrent-done-enabled":   script_enabled,
             "script-torrent-done-filename":  settings.external_program_command,
-        }))?;
+        })) {
+            warn!("[settings] session-set failed: {e}");
+            apply_warnings.push(e);
+        }
+
+        // 2a. Apply incomplete-dir separately and only when enabled with an
+        // absolute path, so an invalid/empty path cannot abort other settings.
+        if let Some(w) = apply_incomplete_dir_rpc(
+            &self.rpc_client,
+            settings.use_temp_incomplete_dir,
+            &settings.temp_incomplete_directory,
+        ) {
+            warn!("[settings] {w}");
+            apply_warnings.push(w);
+        }
 
         // 2b. The incoming port reaches the running daemon too (it used to be
         // read only at spawn, so a changed port needed a restart). Only pushed
@@ -4555,7 +4610,9 @@ impl TorrentEngine for TransmissionTorrentEngine {
             .and_then(|s| s.get("peer-port").and_then(|p| p.as_u64()));
         if let Some(port) = peer_port_to_apply(live_port, settings.listening_port) {
             if let Err(e) = self.rpc_client.session_set(json!({ "peer-port": port })) {
-                warn!("[port] could not apply listening port {port} to the live engine: {e}");
+                let msg = format!("listening port {port}: {e}");
+                warn!("[port] could not apply {msg}");
+                apply_warnings.push(msg);
             }
         }
 
@@ -4641,6 +4698,10 @@ impl TorrentEngine for TransmissionTorrentEngine {
                     }
                 }
             }
+        }
+
+        if !apply_warnings.is_empty() {
+            return Err(apply_warnings.join("; "));
         }
 
         Ok(())
@@ -6181,5 +6242,123 @@ mod tests {
             .contains("missing at destination"));
 
         remove_active_operation("t_tx_move_fail", Some(hash));
+    }
+
+    #[test]
+    fn test_is_absolute_engine_path() {
+        assert!(!super::is_absolute_engine_path(""));
+        assert!(!super::is_absolute_engine_path("   "));
+        assert!(!super::is_absolute_engine_path("relative/incomplete"));
+        assert!(!super::is_absolute_engine_path("incomplete"));
+        assert!(super::is_absolute_engine_path("/data/incomplete"));
+        assert!(super::is_absolute_engine_path(r"D:\Torrents\Incomplete"));
+        assert!(super::is_absolute_engine_path("C:/Torrents/Incomplete"));
+        assert!(super::is_absolute_engine_path(r"\\server\share\inc"));
+    }
+
+    #[test]
+    fn test_invalid_incomplete_dir_never_blocks_port_push() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen_methods: Arc<Mutex<Vec<(String, serde_json::Value)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = Arc::clone(&seen_methods);
+
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming().flatten().take(4) {
+                let mut stream = stream;
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = req.split("\r\n\r\n").nth(1).unwrap_or("{}");
+                let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+                let method = val
+                    .get("method")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let args = val
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or(serde_json::json!({}));
+                seen_clone.lock().unwrap().push((method.clone(), args.clone()));
+
+                let resp_json = if method == "session-get" {
+                    serde_json::json!({ "result": "success", "arguments": { "peer-port": 41413 } })
+                } else if method == "session-set" && args.get("incomplete-dir").is_some() {
+                    serde_json::json!({ "result": "incomplete torrents directory path is not absolute" })
+                } else {
+                    serde_json::json!({ "result": "success", "arguments": {} })
+                };
+                let resp_body = resp_json.to_string();
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_body.len(),
+                    resp_body
+                );
+                let _ = stream.write_all(http.as_bytes());
+            }
+        });
+
+        let client = std::sync::Arc::new(super::TransmissionRpcClient::new(port, "", ""));
+        let mut settings = crate::commands::settings::UserSettings::default();
+        settings.use_temp_incomplete_dir = true;
+        settings.temp_incomplete_directory = "relative/bad".to_string();
+        settings.listening_port = 51413;
+
+        let dir = std::env::temp_dir().join(format!("nebulae_r30_settings_{port}"));
+        let _ = std::fs::create_dir_all(&dir);
+        let db = std::sync::Arc::new(crate::db::Database::new(&dir.join("test.db")).unwrap());
+        let paths = std::sync::Arc::new(crate::utils::paths::AppPaths {
+            base_data_dir: dir.clone(),
+            internal_dir: dir.clone(),
+            logs_dir: dir.clone(),
+            diagnostics_dir: dir.clone(),
+            db_dir: dir.clone(),
+            db_file: dir.join("test.db"),
+            cache_dir: dir.clone(),
+            engine_dir: dir.clone(),
+            debug_dir: dir.clone(),
+        });
+        let engine = super::TransmissionTorrentEngine {
+            rpc_client: client,
+            child_process: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            shutdown_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            daemon_path: dir.join("transmission-daemon"),
+            config_dir: dir.clone(),
+            db,
+            paths,
+            kill_switch_active: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            bound_interface: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            metadata_cache: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
+            peer_ema_cache: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
+            geo_resolver: None,
+            rtt_prober: std::sync::Arc::new(crate::utils::rtt_prober::RttProber::new()),
+            peer_remove_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            daemon_version: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            is_shutting_down: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        let res = super::TorrentEngine::apply_global_settings(&engine, &settings);
+        let _ = server.join();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(res.is_err(), "invalid incomplete-dir should report warning");
+        let calls = seen_methods.lock().unwrap();
+        assert!(
+            calls.iter().any(|(m, a)| m == "session-set" && a.get("peer-port") == Some(&serde_json::json!(51413))),
+            "peer-port 51413 must still reach the daemon even when incomplete-dir is invalid; calls={calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|(m, a)| m == "session-set" && a.get("incomplete-dir").is_some()),
+            "relative incomplete-dir must not be sent to the daemon; calls={calls:?}"
+        );
     }
 }
