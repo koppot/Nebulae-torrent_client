@@ -174,10 +174,12 @@ def main() -> int:
         rep.add("forbidden BD-J jars", not forbidden, "none present" if not forbidden else str(forbidden))
         stale = [f for f in vlc_files if f == "plugins.dat"]
         rep.add("no plugins.dat", not stale, "absent" if not stale else "PRESENT (stale plugin cache)")
-        # 1.5.0 jars: the rc stages them under plugins/access/; the 0.2.8
-        # baseline kept them at the VLC root. Accept either location.
+        # 1.5.0 jars: on this experiment branch, strictly require the
+        # plugins/access/ paths listed in expected-values.json (root-path
+        # fallback removed; manifest page vs expected-values.json discrepancy
+        # is escalated to Perplexity in Round 30).
         need = [rel for rel in exp["required_present"]
-                if (vlc / rel).is_file() or (vlc / Path(rel).name).is_file()]
+                if (vlc / rel).is_file()]
         rep.add("1.5.0 BD-J jars", len(need) == len(exp["required_present"]),
                 f"{len(need)}/{len(exp['required_present'])} present")
 

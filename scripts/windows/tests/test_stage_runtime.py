@@ -405,6 +405,26 @@ class StageVlcContractTests(Fixture):
         self.assertTrue((self.root / "resources" / "vlc" / "plugins" / "access" / "liblibbluray_plugin.dll").is_file())
         self.assertTrue((self.root / "resources" / "vlc" / "plugins" / "access" / "libbluray-j2se-1.5.0.jar").is_file())
 
+    def test_experimental_bdj_jars_copied_from_root_to_plugins_access(self):
+        self._create_complete_modified_tree(with_jars=False)
+        jar_data = make_mock_jar()
+        (self.vlc_dir / "libbluray-j2se-1.5.0.jar").write_bytes(jar_data)
+        (self.vlc_dir / "libbluray-awt-j2se-1.5.0.jar").write_bytes(jar_data)
+        res = stage_runtime.stage_vlc(
+            self.cache,
+            self.inputs,
+            self.rec,
+            self.vlc_dir,
+            None,
+            require_modified=True,
+            experimental_bdj_jars_in_plugins_access=True,
+        )
+        self.assertTrue(res)
+        self.assertTrue((self.root / "resources" / "vlc" / "libbluray-j2se-1.5.0.jar").is_file())
+        self.assertTrue((self.root / "resources" / "vlc" / "libbluray-awt-j2se-1.5.0.jar").is_file())
+        self.assertTrue((self.root / "resources" / "vlc" / "plugins" / "access" / "libbluray-j2se-1.5.0.jar").is_file())
+        self.assertTrue((self.root / "resources" / "vlc" / "plugins" / "access" / "libbluray-awt-j2se-1.5.0.jar").is_file())
+
     def test_rejects_missing_tree_when_require_modified(self):
         with self.assertRaises(stage_runtime.StageError) as ctx:
             stage_runtime.stage_vlc(self.cache, self.inputs, self.rec, None, None, require_modified=True)

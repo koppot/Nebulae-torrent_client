@@ -311,7 +311,8 @@ def check_d3d11_plugin(root: Path, lock_path: Path | None = None) -> str:
 
 
 def stage_vlc(cache: Path, inputs: dict, rec: Recorder, patched: Path | None,
-              patches_dir: Path | None, require_modified: bool = False) -> bool:
+              patches_dir: Path | None, require_modified: bool = False,
+              experimental_bdj_jars_in_plugins_access: bool = False) -> bool:
     dest = rec.root / "resources" / "vlc"
 
     if patched is None:
@@ -439,6 +440,20 @@ def stage_vlc(cache: Path, inputs: dict, rec: Recorder, patched: Path | None,
                     rec.replace(f, target, provenance)
                 else:
                     rec.copy(f, target, provenance)
+        if experimental_bdj_jars_in_plugins_access:
+            access_dir = dest / "plugins" / "access"
+            exp_prov = f"{provenance} [EXPERIMENT-NOT-FOR-RELEASE: bdj jars in plugins/access]"
+            for jar in REQUIRED_BD_JARS:
+                dst_jar = access_dir / jar
+                if not dst_jar.is_file():
+                    src_jar = (
+                        patched / "plugins" / "access" / jar
+                        if (patched / "plugins" / "access" / jar).is_file()
+                        else patched / jar
+                    )
+                    if not src_jar.is_file():
+                        fail(f"EXPERIMENT-NOT-FOR-RELEASE: required BD-J jar '{jar}' not found in {patched}")
+                    rec.copy(src_jar, dst_jar, exp_prov)
     else:
         # Structured single-directory modified packaging: the stock tree now
         # exists under dest, so these three files are replaces, not copies.
@@ -834,6 +849,10 @@ def main(argv: list[str] | None = None) -> int:
         help="which frozen temurin-jre* input from the lock file to stage (A12); "
         "default temurin-jre-21013 (21.0.13+9, the 0.2.7 JRE); the fallback temurin-jre "
         "(21.0.12+8, the 0.2.8 baseline) also needs verify_installer.py --allow-jre-fallback")
+    ap.add_argument("--experimental-bdj-jars-in-plugins-access", action="store_true",
+        help="EXPERIMENT-NOT-FOR-RELEASE (ASI-48/49): also copy libbluray-j2se-1.5.0.jar and "
+        "libbluray-awt-j2se-1.5.0.jar into resources/vlc/plugins/access/ when the input tree "
+        "stores them at the VLC root")
     args = ap.parse_args(argv)
 
     warnings: list[str] = []
@@ -852,7 +871,20 @@ def main(argv: list[str] | None = None) -> int:
             fail(f"--exe {exe} not found")
         rec.copy(exe, out / exe.name, "Nebulae build output (this repository)")
 
-    patched = stage_vlc(args.cache, inputs, rec, args.patched_vlc, args.patches_dir, require_modified=args.require_patched)
+    patched = stage_vlc(
+        args.cache,
+        inputs,
+        rec,
+        args.patched_vlc,
+        args.patches_dir,
+        require_modified=args.require_patched,
+        experimental_bdj_jars_in_plugins_access=args.experimental_bdj_jars_in_plugins_access,
+    )
+    if args.experimental_bdj_jars_in_plugins_access:
+        warnings.append(
+            "EXPERIMENT-NOT-FOR-RELEASE: --experimental-bdj-jars-in-plugins-access enabled; "
+            "1.5.0 BD-J jars also staged under resources/vlc/plugins/access/"
+        )
     if not patched:
         warnings.append("stock VLC staged: the Blu-ray menu repairs (M-01..M-03) are INACTIVE in this tree (NOT RELEASE-READY)")
     stage_jre(args.cache, inputs, rec, args.jre_input)
