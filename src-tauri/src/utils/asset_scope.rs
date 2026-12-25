@@ -55,14 +55,10 @@ pub(crate) fn is_disallowed_asset_root(raw: &str) -> bool {
         }
     }
 
-    // Top-level macOS mount root "/Volumes" or "/Volumes/<VolName>" is too broad
+    // Top-level macOS mount root "/Volumes" is too broad
     let unix_norm = cleaned.replace('\\', "/");
     let unix_trimmed = unix_norm.trim_end_matches('/');
-    if unix_trimmed == "/Volumes" {
-        return true;
-    }
-
-    false
+    unix_trimmed == "/Volumes"
 }
 
 /// Resolve a candidate path string to a specific, existing, non-root directory
