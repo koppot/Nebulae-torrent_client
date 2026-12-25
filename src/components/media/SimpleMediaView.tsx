@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -25,6 +25,7 @@ import { MetadataEditModal } from '../modals/MetadataEditModal';
 import { formatBytes } from '../../lib/formatters';
 import { errorMessage } from '../../utils/errors';
 import { resolvePoster } from '../../lib/posters';
+import { computeContextMenuPosition } from '../../lib/contextMenuPosition';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { openInPlayer, resumeInPlayer, savedPositionMs, usePlayerStore } from '../../lib/playerStore';
 import {
@@ -202,6 +203,28 @@ export const SimpleMediaView: React.FC = () => {
     groupId: string;
     itemId: string;
   } | null>(null);
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
+  const [ctxMenuPos, setCtxMenuPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!ctxMenu) {
+      setCtxMenuPos(null);
+      return;
+    }
+    const el = ctxMenuRef.current;
+    const width = el ? el.getBoundingClientRect().width : 176;
+    const height = el ? el.getBoundingClientRect().height : 240;
+    setCtxMenuPos(
+      computeContextMenuPosition(
+        ctxMenu.x,
+        ctxMenu.y,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight
+      )
+    );
+  }, [ctxMenu]);
 
   // Details popup (owner): ADC website info when available, otherwise the
   // TMDB/Trakt summary. Fetched when the popup opens.
@@ -435,6 +458,28 @@ export const SimpleMediaView: React.FC = () => {
   const [externalPosterMap, setExternalPosterMap] = useState<Record<string, string | undefined>>({});
   const [extHovered, setExtHovered] = useState<string | null>(null);
   const [extCtx, setExtCtx] = useState<{ x: number; y: number; path: string; title: string } | null>(null);
+  const extCtxRef = useRef<HTMLDivElement | null>(null);
+  const [extCtxPos, setExtCtxPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!extCtx) {
+      setExtCtxPos(null);
+      return;
+    }
+    const el = extCtxRef.current;
+    const width = el ? el.getBoundingClientRect().width : 176;
+    const height = el ? el.getBoundingClientRect().height : 220;
+    setExtCtxPos(
+      computeContextMenuPosition(
+        extCtx.x,
+        extCtx.y,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight
+      )
+    );
+  }, [extCtx]);
   const refreshExternalMedia = useCallback(async () => {
     try { setExternalMedia(await invoke('list_external_media')); } catch { /* best-effort */ }
   }, []);
@@ -2334,12 +2379,22 @@ export const SimpleMediaView: React.FC = () => {
           }}
         >
           <div
+            ref={extCtxRef}
             className="absolute w-44 rounded-lg bg-[#1c1c1c] border border-[#333333] shadow-2xl shadow-black/80 py-1.5"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              left: Math.min(extCtx.x, window.innerWidth - 190),
-              top: Math.min(extCtx.y, window.innerHeight - 210),
-            }}
+            style={
+              extCtxPos ?? {
+                ...computeContextMenuPosition(
+                  extCtx.x,
+                  extCtx.y,
+                  176,
+                  220,
+                  window.innerWidth,
+                  window.innerHeight
+                ),
+                visibility: 'hidden',
+              }
+            }
           >
             {(() => {
               const act =
@@ -2535,12 +2590,22 @@ export const SimpleMediaView: React.FC = () => {
           }}
         >
           <div
+            ref={ctxMenuRef}
             className="absolute w-44 rounded-lg bg-[#1c1c1c] border border-[#333333] shadow-2xl shadow-black/80 py-1.5"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              left: Math.min(ctxMenu.x, window.innerWidth - 190),
-              top: Math.min(ctxMenu.y, window.innerHeight - 210),
-            }}
+            style={
+              ctxMenuPos ?? {
+                ...computeContextMenuPosition(
+                  ctxMenu.x,
+                  ctxMenu.y,
+                  176,
+                  240,
+                  window.innerWidth,
+                  window.innerHeight
+                ),
+                visibility: 'hidden',
+              }
+            }
           >
             {(() => {
               const item =

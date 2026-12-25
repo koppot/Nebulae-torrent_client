@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { invoke } from '@tauri-apps/api/core';
 import { openInPlayer } from '../../lib/playerStore';
@@ -20,6 +20,7 @@ import {
   progressPercent,
 } from '../../lib/torrentFiles';
 import { TorrentItem } from '../../types';
+import { computeContextMenuPosition } from '../../lib/contextMenuPosition';
 import PosterHoverPopup, { PosterPopupTarget } from './PosterHoverPopup';
 import { PeersTabPanel } from './PeersTabPanel';
 import { PeerHistoryPanel } from './PeerHistoryPanel';
@@ -439,6 +440,28 @@ export const TorrentManagerView: React.FC = () => {
     y: 0,
     torrentId: '',
   });
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const [contextMenuPos, setContextMenuPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!contextMenu.visible) {
+      setContextMenuPos(null);
+      return;
+    }
+    const el = contextMenuRef.current;
+    const width = el ? el.getBoundingClientRect().width : 208;
+    const height = el ? el.getBoundingClientRect().height : 320;
+    setContextMenuPos(
+      computeContextMenuPosition(
+        contextMenu.x,
+        contextMenu.y,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight
+      )
+    );
+  }, [contextMenu.visible, contextMenu.x, contextMenu.y, contextMenu.torrentId]);
 
   // WKWebView drops window.alert(), so operation failures use an in-app modal.
   const [notice, setNotice] = useState<string | null>(null);
@@ -2393,7 +2416,20 @@ export const TorrentManagerView: React.FC = () => {
 
         return (
           <div
-            style={{ top: contextMenu.y, left: contextMenu.x }}
+            ref={contextMenuRef}
+            style={
+              contextMenuPos ?? {
+                ...computeContextMenuPosition(
+                  contextMenu.x,
+                  contextMenu.y,
+                  208,
+                  320,
+                  window.innerWidth,
+                  window.innerHeight
+                ),
+                visibility: 'hidden',
+              }
+            }
             className="fixed z-50 w-52 bg-[#1f1f1f] border border-[#333333] rounded shadow-2xl py-1 text-xs select-none"
             onClick={(e) => e.stopPropagation()}
           >
