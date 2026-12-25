@@ -6285,7 +6285,10 @@ mod tests {
                     .get("arguments")
                     .cloned()
                     .unwrap_or(serde_json::json!({}));
-                seen_clone.lock().unwrap().push((method.clone(), args.clone()));
+                seen_clone
+                    .lock()
+                    .unwrap()
+                    .push((method.clone(), args.clone()));
 
                 let resp_json = if method == "session-get" {
                     serde_json::json!({ "result": "success", "arguments": { "peer-port": 41413 } })
@@ -6305,10 +6308,12 @@ mod tests {
         });
 
         let client = std::sync::Arc::new(super::TransmissionRpcClient::new(port, "", ""));
-        let mut settings = crate::commands::settings::UserSettings::default();
-        settings.use_temp_incomplete_dir = true;
-        settings.temp_incomplete_directory = "relative/bad".to_string();
-        settings.listening_port = 51413;
+        let settings = crate::commands::settings::UserSettings {
+            use_temp_incomplete_dir: true,
+            temp_incomplete_directory: "relative/bad".to_string(),
+            listening_port: 51413,
+            ..Default::default()
+        };
 
         let dir = std::env::temp_dir().join(format!("nebulae_r30_settings_{port}"));
         let _ = std::fs::create_dir_all(&dir);
@@ -6357,7 +6362,9 @@ mod tests {
             "peer-port 51413 must still reach the daemon even when incomplete-dir is invalid; calls={calls:?}"
         );
         assert!(
-            !calls.iter().any(|(m, a)| m == "session-set" && a.get("incomplete-dir").is_some()),
+            !calls
+                .iter()
+                .any(|(m, a)| m == "session-set" && a.get("incomplete-dir").is_some()),
             "relative incomplete-dir must not be sent to the daemon; calls={calls:?}"
         );
     }

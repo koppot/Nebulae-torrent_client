@@ -2548,10 +2548,11 @@ fn linux_pick_file(title: &str, filter: Option<(&str, &str)>) -> Result<Option<S
 
 #[tauri::command]
 pub async fn select_download_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let picked: Option<String> = tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
-        #[cfg(target_os = "macos")]
-        {
-            let script = r#"
+    let picked: Option<String> =
+        tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
+            #[cfg(target_os = "macos")]
+            {
+                let script = r#"
             with timeout of 86400 seconds
                 try
                     tell application (path to frontmost application as text)
@@ -2563,32 +2564,32 @@ pub async fn select_download_directory(app: tauri::AppHandle) -> Result<Option<S
                 end try
             end timeout
             "#;
-            let output = std::process::Command::new("osascript")
-                .arg("-e")
-                .arg(script)
-                .output()
-                .map_err(|e| format!("Failed to open directory picker: {e}"))?;
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if path.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(path))
+                let output = std::process::Command::new("osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .output()
+                    .map_err(|e| format!("Failed to open directory picker: {e}"))?;
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if path.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(path))
+                }
             }
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let picked = rfd::FileDialog::new()
-                .set_title("Select Download Directory")
-                .pick_folder();
-            Ok(picked.map(|p| p.to_string_lossy().to_string()))
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            linux_pick_dir("Select Download Directory")
-        }
-    })
-    .await
-    .map_err(|e| format!("Directory picker task error: {e}"))??;
+            #[cfg(target_os = "windows")]
+            {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Select Download Directory")
+                    .pick_folder();
+                Ok(picked.map(|p| p.to_string_lossy().to_string()))
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            {
+                linux_pick_dir("Select Download Directory")
+            }
+        })
+        .await
+        .map_err(|e| format!("Directory picker task error: {e}"))??;
     if let Some(ref dir) = picked {
         crate::utils::asset_scope::allow_asset_dir(&app, dir);
     }
@@ -2710,7 +2711,8 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 mod tests {
     #[test]
     fn staged_torrent_add_defaults_verify_before_start_false() {
-        let raw = r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":true}"#;
+        let raw =
+            r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":true}"#;
         let parsed: super::StagedTorrentAdd = serde_json::from_str(raw).unwrap();
         assert!(!parsed.verify_before_start);
 
@@ -2733,10 +2735,7 @@ mod tests {
             super::normalize_windows_explorer_path(r"\\?\UNC\server\share/movies\disc1"),
             r"\\server\share\movies\disc1"
         );
-        assert_eq!(
-            super::normalize_windows_explorer_path(r"D:/"),
-            r"D:\"
-        );
+        assert_eq!(super::normalize_windows_explorer_path(r"D:/"), r"D:\");
     }
 
     #[test]

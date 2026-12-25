@@ -192,10 +192,8 @@ mod tests {
 
     #[test]
     fn resolve_allowed_asset_dir_handles_existing_dir_file_and_missing_path() {
-        let base = std::env::temp_dir().join(format!(
-            "nebulae_asset_scope_test_{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("nebulae_asset_scope_test_{}", std::process::id()));
         let nested = base.join("library");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&nested).unwrap();
