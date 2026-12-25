@@ -1,11 +1,12 @@
-"""Tests for the experimental BD-J 1.5.0 JAR placement (ASI-48/49, EXPERIMENT-NOT-FOR-RELEASE).
+"""Tests for the required BD-J 1.5.0 JAR placement (Round 31 decision, 2026-12-25).
 
 Verifies:
-1. verify_installer.py strictly requires the 1.5.0 BD-J jars under
-   resources/vlc/plugins/access/ (root-only placement fails).
-2. stage_runtime.stage_vlc with experimental_bdj_jars_in_plugins_access=True
-   places copies of both 1.5.0 jars under resources/vlc/plugins/access/ even
-   when the input modified VLC tree kept them at its root.
+1. verify_installer.py strictly requires BOTH libbluray 1.5.0 jars under
+   resources/vlc/plugins/access/ AND keeps the copies under resources/vlc/.
+   Root-only or plugins/access-only placement fails.
+2. verify_installer.py also verifies required VLC runtime DLLs (libbluray-4.dll,
+   libblend_plugin.dll, libyuvp_plugin.dll, libspudec_plugin.dll,
+   libfreetype_plugin.dll).
 """
 import json
 import subprocess
@@ -17,11 +18,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 SCRIPTS_WIN = REPO / "scripts" / "windows"
 VERIFY = SCRIPTS_WIN / "verify_installer.py"
-if str(SCRIPTS_WIN) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_WIN))
-
-import stage_runtime  # noqa: E402
-
 SHA = "c" * 40
 
 
@@ -51,17 +47,49 @@ class VerifyInstallerBdjJarLocation(unittest.TestCase):
             _put(root, "resources/vlc/libbluray-awt-j2se-1.5.0.jar")
             rows = self._run_verify_dir(root)
             self.assertEqual(rows["1.5.0 BD-J jars"]["result"], "FAIL")
-            self.assertIn("0/2", rows["1.5.0 BD-J jars"]["detail"])
+            self.assertIn("2/4", rows["1.5.0 BD-J jars"]["detail"])
 
-    def test_plugins_access_bdj_jars_pass_strict_check(self):
+    def test_plugins_access_only_bdj_jars_fail_without_root_copies(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _put(root, "nebulae.exe", f"{SHA}-clean".encode())
             _put(root, "resources/vlc/plugins/access/libbluray-j2se-1.5.0.jar")
             _put(root, "resources/vlc/plugins/access/libbluray-awt-j2se-1.5.0.jar")
             rows = self._run_verify_dir(root)
+            self.assertEqual(rows["1.5.0 BD-J jars"]["result"], "FAIL")
+            self.assertIn("2/4", rows["1.5.0 BD-J jars"]["detail"])
+
+    def test_both_locations_pass_strict_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _put(root, "nebulae.exe", f"{SHA}-clean".encode())
+            _put(root, "resources/vlc/plugins/access/libbluray-j2se-1.5.0.jar")
+            _put(root, "resources/vlc/plugins/access/libbluray-awt-j2se-1.5.0.jar")
+            _put(root, "resources/vlc/libbluray-j2se-1.5.0.jar")
+            _put(root, "resources/vlc/libbluray-awt-j2se-1.5.0.jar")
+            rows = self._run_verify_dir(root)
             self.assertEqual(rows["1.5.0 BD-J jars"]["result"], "PASS")
-            self.assertIn("2/2", rows["1.5.0 BD-J jars"]["detail"])
+            self.assertIn("4/4", rows["1.5.0 BD-J jars"]["detail"])
+
+    def test_required_vlc_runtime_dlls_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _put(root, "nebulae.exe", f"{SHA}-clean".encode())
+            for rel in (
+                "libbluray-4.dll",
+                "plugins/video_filter/libblend_plugin.dll",
+                "plugins/video_chroma/libyuvp_plugin.dll",
+                "plugins/codec/libspudec_plugin.dll",
+            ):
+                _put(root, f"resources/vlc/{rel}")
+            rows = self._run_verify_dir(root)
+            self.assertEqual(rows["required VLC runtime DLLs"]["result"], "FAIL")
+            self.assertIn("libfreetype_plugin.dll", rows["required VLC runtime DLLs"]["detail"])
+
+            _put(root, "resources/vlc/plugins/text_renderer/libfreetype_plugin.dll")
+            rows2 = self._run_verify_dir(root)
+            self.assertEqual(rows2["required VLC runtime DLLs"]["result"], "PASS")
+            self.assertIn("5/5", rows2["required VLC runtime DLLs"]["detail"])
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@
     "staged_manifest_csv_sha256": "d7279eb4d8e8e169947c85f5a486ba0a54af22e82c40db38522fe89a4113468e",
     "staged_manifest_csv_size": 268371
   },
-  "expected_vlc_tree_files": 577,
+  "expected_vlc_tree_files": 579,
   "baseline_vlc_tree_files_028": 593,
   "baseline_total_files_028": 963,
   "baseline_jre_files_028": 315,
@@ -71,7 +71,16 @@
   },
   "required_present": [
     "plugins/access/libbluray-j2se-1.5.0.jar",
-    "plugins/access/libbluray-awt-j2se-1.5.0.jar"
+    "plugins/access/libbluray-awt-j2se-1.5.0.jar",
+    "libbluray-j2se-1.5.0.jar",
+    "libbluray-awt-j2se-1.5.0.jar"
+  ],
+  "required_vlc_runtime_dlls": [
+    "libbluray-4.dll",
+    "plugins/video_filter/libblend_plugin.dll",
+    "plugins/video_chroma/libyuvp_plugin.dll",
+    "plugins/codec/libspudec_plugin.dll",
+    "plugins/text_renderer/libfreetype_plugin.dll"
   ],
   "pinned": {
     "resources/vlc/plugins/video_output/libdirect3d11_plugin.dll": {
