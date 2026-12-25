@@ -159,6 +159,10 @@ pub struct VlcLib {
         Option<unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void) -> c_int>,
     pub libvlc_event_detach:
         Option<unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void)>,
+    pub libvlc_log_set: Option<
+        unsafe extern "C" fn(*mut c_void, crate::player::vlc_log::VlcLogCallback, *mut c_void),
+    >,
+    pub libvlc_log_get_context: Option<crate::player::vlc_log::VlcLogGetContext>,
 }
 
 /// Mirror of libvlc_rd_description_t (C layout, header-verified).
@@ -1394,6 +1398,8 @@ impl VlcLib {
             libvlc_media_player_is_seekable: sym_opt!("libvlc_media_player_is_seekable": unsafe extern "C" fn(*mut c_void) -> c_int),
             libvlc_event_attach: sym_opt!("libvlc_event_attach": unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void) -> c_int),
             libvlc_event_detach: sym_opt!("libvlc_event_detach": unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void)),
+            libvlc_log_set: sym_opt!("libvlc_log_set": unsafe extern "C" fn(*mut c_void, crate::player::vlc_log::VlcLogCallback, *mut c_void)),
+            libvlc_log_get_context: sym_opt!("libvlc_log_get_context": crate::player::vlc_log::VlcLogGetContext),
             lib,
             deps,
         }
@@ -1579,7 +1585,15 @@ impl VlcSession {
             // software blender, which composites bit-perfect subpictures directly into the video
             // buffer before D3D11 presentation, matching macOS behavior and completely eliminating
             // the unwanted lines.
-            args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
+            // Experiment switch (off by default): NEBULAE_ENABLE_D3D11_HW_BLENDING=1 omits this flag.
+            let d3d11_exp = std::env::var("NEBULAE_ENABLE_D3D11_HW_BLENDING").ok();
+            if should_disable_d3d11_hw_blending(d3d11_exp.as_deref()) {
+                args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
+            } else {
+                tracing::warn!(
+                    "EXPERIMENT-NOT-FOR-RELEASE: NEBULAE_ENABLE_D3D11_HW_BLENDING is set; omitting --no-direct3d11-hw-blending"
+                );
+            }
         }
         let argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr() as *const c_char).collect();
         unsafe {
@@ -1605,11 +1619,14 @@ impl VlcSession {
             // menu), which is why folder Blu-ray showed no Menu button and
             // no chapter controls. VLC 3 exposes both via bluray:// /
             // dvd://.
-            // Diagnostic: route VLC's internal log into a file via a C shim
-            // (libvlc_log_set needs a variadic C callback, which stable Rust
-            // cannot express). NEBULAE_VLC_LOG=<path to shim dylib>.
+            // Diagnostic: route VLC/libbluray/BD-J logs into the rotated app log
+            // file (<logs_dir>/nebulae_vlc.log; WARN/ERROR by default, verbose
+            // when NEBULAE_VLC_VERBOSE=1). Keep the legacy NEBULAE_VLC_LOG shim
+            // override if explicitly set.
             if let Some(shim) = std::env::var_os("NEBULAE_VLC_LOG") {
                 install_vlc_log_shim(std::path::Path::new(&shim), instance);
+            } else if let Ok(app_paths) = crate::utils::paths::AppPaths::init() {
+                crate::player::vlc_log::install(lib, instance, &app_paths.logs_dir);
             }
             let is_dir = std::path::Path::new(path).is_dir();
             let media = if is_dir {
@@ -2341,5 +2358,34 @@ mod tests {
         assert!(is_bluray_media_path(&bd_iso.to_string_lossy()));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Returns `true` when Nebulae should pass `--no-direct3d11-hw-blending` on
+/// Windows (the default shipped behavior). Setting the off-by-default
+/// experiment env var `NEBULAE_ENABLE_D3D11_HW_BLENDING` to `1`, `true`, or
+/// `yes` (case-insensitive) omits the flag so Windows testers can compare
+/// D3D11 hardware subpicture blending against software blending (ASI-48/49).
+#[allow(dead_code)]
+pub(crate) fn should_disable_d3d11_hw_blending(env_val: Option<&str>) -> bool {
+    !matches!(
+        env_val.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    )
+}
+
+#[cfg(test)]
+mod vlc_d3d11_experiment_tests {
+    use super::should_disable_d3d11_hw_blending;
+
+    #[test]
+    fn d3d11_hw_blending_stays_disabled_by_default() {
+        assert!(should_disable_d3d11_hw_blending(None));
+        assert!(should_disable_d3d11_hw_blending(Some("")));
+        assert!(should_disable_d3d11_hw_blending(Some("0")));
+        assert!(should_disable_d3d11_hw_blending(Some("false")));
+        assert!(!should_disable_d3d11_hw_blending(Some("1")));
+        assert!(!should_disable_d3d11_hw_blending(Some("true")));
+        assert!(!should_disable_d3d11_hw_blending(Some("YES")));
     }
 }

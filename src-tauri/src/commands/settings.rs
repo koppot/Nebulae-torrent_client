@@ -520,7 +520,7 @@ pub fn save_user_settings(
     mut settings: UserSettings,
     db: State<Arc<Database>>,
     engine: State<crate::engine::LocalEngine>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     if settings.engine.trim() == "librqbit" {
         settings.engine = "transmission".to_string();
     }
@@ -555,14 +555,26 @@ pub fn save_user_settings(
     // Mark minimize_to_tray as explicitly acknowledged/saved so future migrations do not override it
     let _ = db.set_setting("minimize_to_tray_migrated_v028", "true");
 
+    // Grant runtime asset protocol access to the saved download directories
+    // (never whole drive roots).
+    crate::utils::asset_scope::allow_asset_dir(&_app, &settings.download_directory);
+    for recent in &settings.recent_download_directories {
+        crate::utils::asset_scope::allow_asset_dir(&_app, recent);
+    }
+
     // Apply all session settings to the live engine immediately so the user
     // does not have to restart the daemon for changes to take effect.
     // The settings are stored, so a failure here does not fail the save (the next
-    // start uses them); it must still leave a trace for "I changed it and nothing
-    // happened" reports.
-    if let Err(e) = engine.apply_global_settings(&settings) {
-        tracing::warn!("[settings] saved, but the running engine did not take them: {e}");
-    }
+    // start uses them); surface the warning back to the UI so the user sees it.
+    let engine_warning = match engine.apply_global_settings(&settings) {
+        Ok(()) => None,
+        Err(e) => {
+            tracing::warn!("[settings] saved, but the running engine did not take them: {e}");
+            Some(format!(
+                "Settings saved, but the running engine rejected some changes: {e}"
+            ))
+        }
+    };
 
     #[cfg(target_os = "macos")]
     crate::player::embed_macos::update_blackout_state(&_app);
@@ -573,7 +585,7 @@ pub fn save_user_settings(
     #[cfg(target_os = "macos")]
     crate::status_bar::set_speed_display_enabled(&_app, settings.show_taskbar_speed_overlay);
 
-    Ok(())
+    Ok(engine_warning)
 }
 
 /// Make "Start Nebulae on OS startup" actually work (owner report: the

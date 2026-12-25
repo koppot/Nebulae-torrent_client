@@ -32,6 +32,7 @@ pub mod dvd_meta;
 pub mod feature_lock;
 pub mod letterbox;
 pub mod menu_watch;
+pub mod vlc_log;
 
 #[cfg(target_os = "windows")]
 pub use embed_windows::{

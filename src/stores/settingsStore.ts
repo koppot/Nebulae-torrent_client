@@ -15,7 +15,7 @@ interface SettingsState {
   loadSettings: () => Promise<void>;
   fetchEngineMode: () => Promise<void>;
   fetchPlatform: () => Promise<void>;
-  saveSettings: (updated: Partial<UserSettings>) => Promise<void>;
+  saveSettings: (updated: Partial<UserSettings>) => Promise<string | null>;
   /** Re-reads the stored incoming port: the backend can change it without the UI
    *  (the startup port test saves the port it found reachable). */
   refreshListeningPort: () => Promise<void>;
@@ -237,12 +237,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const merged = { ...current, ...updated };
     set({ settings: merged });
     try {
-      await invoke('save_user_settings', { settings: merged });
+      const warning = await invoke<string | null | undefined>('save_user_settings', { settings: merged });
       if (merged.listening_port !== current.listening_port) {
         // The cached doctor report (port number and open/closed verdict) is
         // about the old port; drop it so no screen keeps showing it.
         useConnectivityStore.setState({ report: null });
       }
+      return typeof warning === 'string' && warning.trim().length > 0 ? warning : null;
     } catch (err) {
       set({ settings: current });
       throw err;

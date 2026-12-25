@@ -174,12 +174,21 @@ def main() -> int:
         rep.add("forbidden BD-J jars", not forbidden, "none present" if not forbidden else str(forbidden))
         stale = [f for f in vlc_files if f == "plugins.dat"]
         rep.add("no plugins.dat", not stale, "absent" if not stale else "PRESENT (stale plugin cache)")
-        # 1.5.0 jars: the rc stages them under plugins/access/; the 0.2.8
-        # baseline kept them at the VLC root. Accept either location.
+        # 1.5.0 jars: Round 31 decision (Perplexity 2026-12-25) requires both
+        # libbluray 1.5.0 jars in resources/vlc/plugins/access/ AND keeps the
+        # copies in resources/vlc/. Root-path fallback removed.
         need = [rel for rel in exp["required_present"]
-                if (vlc / rel).is_file() or (vlc / Path(rel).name).is_file()]
+                if (vlc / rel).is_file()]
         rep.add("1.5.0 BD-J jars", len(need) == len(exp["required_present"]),
                 f"{len(need)}/{len(exp['required_present'])} present")
+
+        req_dlls = exp.get("required_vlc_runtime_dlls", [])
+        if req_dlls:
+            present_dlls = [rel for rel in req_dlls if (vlc / rel).is_file()]
+            missing_dlls = [rel for rel in req_dlls if not (vlc / rel).is_file()]
+            rep.add("required VLC runtime DLLs", len(present_dlls) == len(req_dlls),
+                    f"{len(present_dlls)}/{len(req_dlls)} present"
+                    + ("" if not missing_dlls else f"; MISSING: {missing_dlls}"))
 
         # --- Pinned hashes (VLC, engine, WebView2; JRE anchors verified per-input below) ---
         for rel, meta in exp["pinned"].items():
@@ -318,12 +327,16 @@ def main() -> int:
             checked = missing = wrong = 0
             for row in rows:
                 rel = (row.get("path") or "").replace("\\", "/")
-                if not rel or rel.startswith("$PLUGINSDIR") or rel == "uninstall.exe":
-                    continue  # per-build NSIS runtime
+                if (
+                    not rel
+                    or rel.startswith("$PLUGINSDIR")
+                    or rel in ("uninstall.exe", "resources/build-manifest.json")
+                ):
+                    continue  # per-build NSIS runtime or generated build manifest
                 base = row.get("sha256_pub") or ""
                 p = root / rel
                 if not p.is_file():
-                    # present-in-0.2.8 app files must still exist (deny-list rows excepted)
+                    # present-in-baseline app files must still exist (deny-list rows excepted)
                     if base and rel.startswith("resources/vlc/") and Path(rel).name in (
                         [Path(x).name for x in exp["deny_absent"]]
                         + [Path(x).name for x in exp["forbidden"]["basename_any_depth"]]
@@ -331,14 +344,14 @@ def main() -> int:
                         continue
                     if base:
                         missing += 1
-                        rep.add(f"manifest {rel}", False, "present in 0.2.8, MISSING now")
+                        rep.add(f"manifest {rel}", False, "present in baseline manifest, MISSING now")
                     continue
                 if base and rel.startswith("resources/") and not rel.startswith(
                         ("resources/vlc/plugins/", "resources/vlc/locale/")):
                     checked += 1
                     if sha256(p) != base:
                         wrong += 1
-                        rep.add(f"manifest {rel}", False, "hash differs from 0.2.8 baseline")
+                        rep.add(f"manifest {rel}", False, "hash differs from baseline manifest")
             rep.add("manifest cross-check", missing == 0 and wrong == 0,
                     f"{checked} hashes compared, {missing} missing, {wrong} differing")
 

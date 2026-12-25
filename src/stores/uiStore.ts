@@ -66,6 +66,8 @@ interface UiState {
   openAddTorrentWithSources: (sources: string[]) => void;
   addTorrentRejection: string | null;
   setAddTorrentRejection: (message: string | null) => void;
+  filterHideNotice: string | null;
+  setFilterHideNotice: (message: string | null) => void;
 }
 
 const getSavedViewMode = (): ViewMode => {
@@ -104,6 +106,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   queuedAddTorrentSources: [],
   deleteModalTarget: null,
   addTorrentRejection: null,
+  filterHideNotice: null,
 
   setViewMode: (viewMode) => {
     try {
@@ -134,6 +137,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           initialAddTorrentSource: null,
           queuedAddTorrentSources: [],
           addTorrentRejection: null,
+  filterHideNotice: null,
         };
       }
       if (!state.activeAddTorrentSource && state.queuedAddTorrentSources.length > 0) {
@@ -156,7 +160,11 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ showBugReport, bugReportContext: ctx ?? null }),
   setSplashDismissed: (splashDismissed) => set({ splashDismissed }),
   setActiveManagerTab: (activeManagerTab) => set({ activeManagerTab }),
-  setManagerCategoryFilter: (managerCategoryFilter) => set({ managerCategoryFilter }),
+  setManagerCategoryFilter: (managerCategoryFilter) =>
+    set((state) => ({
+      managerCategoryFilter,
+      filterHideNotice: managerCategoryFilter === 'all' ? null : state.filterHideNotice,
+    })),
   setManagerTrackerFilter: (managerTrackerFilter) => set({ managerTrackerFilter }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setInitialAddTorrentSource: (initialAddTorrentSource) => set({ initialAddTorrentSource }),
@@ -179,6 +187,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     }),
   setDeleteModalTarget: (deleteModalTarget) => set({ deleteModalTarget }),
   setAddTorrentRejection: (addTorrentRejection) => set({ addTorrentRejection }),
+  setFilterHideNotice: (filterHideNotice) => set({ filterHideNotice }),
   // Single choke point for every "open this as a torrent" path (Finder open,
   // drag & drop, deep links). Only .torrent / .adc files and URL sources are
   // accepted; anything else opens the Add window with a clear rejection.

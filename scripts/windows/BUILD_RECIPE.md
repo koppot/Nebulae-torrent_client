@@ -26,10 +26,10 @@ if ((git rev-parse HEAD).Trim() -ne $Sha) { throw "wrong HEAD" }
 ## 2. Inputs that are not in git
 - Frozen daemon: source $Root\checkout\inputs\transmission-daemon-patched-0.2.8.exe,
   7,984,128 bytes, SHA-256 26b644d7fb5310ab74a358944f76e6dbe847d224b6df633e20b6ba591bd80795.
-- Task 1 manifest CSV: $Root\checkout\task1-manifest-baseline-vs-rev2-rev3.csv, 268,371 bytes.
+- Baseline manifest CSV (0.2.9): `scripts\windows\baseline-manifest-0.2.9.csv` (generated from live release `464002546`, `Nebulae-Setup-x64.exe` SHA-256 `d9f78c61...`). The historical 0.2.8 CSV (`task1-manifest-baseline-vs-rev2-rev3.csv`, 268,371 bytes) is kept in history/checkout for provenance only.
 - Pinned runtime cache: C:\nebulae-cache (VLC zip, Transmission/Tailscale MSI, VC redist, licences,
-  GeoLite2 under C:\nebulae-cache\geo, the 21.0.12+8 JRE zip). The 21.0.13+9 JRE zip is NOT there yet;
-  fetch_inputs.py downloads it (size and SHA-256 are pinned in inputs.lock.json; a mismatch deletes it and fails).
+  GeoLite2 under C:\nebulae-cache\geo, the 21.0.12+8 and 21.0.13+9 JRE zips, and the pinned
+  `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` verified by `pin_webview2_cache.py`).
 - Patched VLC overlay: C:\nebulae-factory-hdr\overlay (patched-vlc-manifest.json SHA-256 starts 684583e0).
 ```powershell
 New-Item -ItemType Directory -Force "$Src\inputs" | Out-Null
@@ -74,6 +74,9 @@ robocopy "$Stage\resources" "$Src\src-tauri\resources" /E /NFL /NDL /NJH /NJS   
 # the tree dirty and checkpoint 3 of 3 would fail.
 $cfg = Join-Path $env:TEMP "nebulae-tauri-override.json"
 [System.IO.File]::WriteAllText($cfg, '{"bundle":{"createUpdaterArtifacts":false}}', (New-Object System.Text.UTF8Encoding($false)))
+# Verify the pinned WebView2 offline installer in C:\nebulae-cache and seed Tauri's GUID cache dir
+# before bundling so a future Microsoft upstream rotation cannot silently swap the installer:
+python scripts\windows\pin_webview2_cache.py --cache C:\nebulae-cache
 npx --no-install pnpm tauri build --bundles nsis --config $cfg
 ```
 No Tauri signing key is configured on this machine (measured), so the build is an unsigned test candidate;
@@ -102,7 +105,7 @@ the checkout).
 ```powershell
 $Installer = (Get-ChildItem "$Src\src-tauri\target\release\bundle\nsis\*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 $Head = (git rev-parse HEAD).Trim()
-python scripts\windows\verify_installer.py --installer $Installer --expected-sha $Head --manifest "$Src\task1-manifest-baseline-vs-rev2-rev3.csv" --report "$Root\verify-report.json"
+python scripts\windows\verify_installer.py --installer $Installer --expected-sha $Head --manifest scripts\windows\baseline-manifest-0.2.9.csv --report "$Root\verify-report.json"
 ```
 Required exit code 0. Never edit expected-values.json to make a row pass. The `build id` rows fail unless every Nebulae binary in the payload embeds exactly `<HEAD>-clean`.
 
