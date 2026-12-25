@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { invoke } from '@tauri-apps/api/core';
 import { openInPlayer } from '../../lib/playerStore';
@@ -20,6 +20,7 @@ import {
   progressPercent,
 } from '../../lib/torrentFiles';
 import { TorrentItem } from '../../types';
+import { computeContextMenuPosition } from '../../lib/contextMenuPosition';
 import PosterHoverPopup, { PosterPopupTarget } from './PosterHoverPopup';
 import { PeersTabPanel } from './PeersTabPanel';
 import { PeerHistoryPanel } from './PeerHistoryPanel';
@@ -106,18 +107,11 @@ export const formatAnnounceUntil = (ts: number): string => {
   return `${Math.floor(d / 86400)}d ${Math.floor((d % 86400) / 3600)}h`;
 };
 
-// A torrent's data usually lands inside a top-level folder named by the
-// torrent itself; Finder should open THAT folder, not the download root.
-export const resolveTorrentDataDir = (t: {
-  save_path: string;
-  files?: { name: string }[];
-}): string => {
-  const roots = (t.files ?? []).map((f) => f.name.split('/')[0]).filter(Boolean);
-  if (roots.length > 0 && roots.every((r) => r === roots[0])) {
-    return `${t.save_path}/${roots[0]}`;
-  }
-  return t.save_path;
-};
+import { resolveTorrentDataDir, revealTargetLabel } from '../../lib/revealPath';
+export { resolveTorrentDataDir };
+
+const isMac =
+  typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac');
 
 interface ContextMenuState {
   visible: boolean;
@@ -369,6 +363,8 @@ export const TorrentManagerView: React.FC = () => {
     setManagerTrackerFilter,
     searchQuery,
     setDeleteModalTarget,
+    filterHideNotice,
+    setFilterHideNotice,
   } = useUiStore(
     useShallow((s) => ({
       activeManagerTab: s.activeManagerTab,
@@ -379,6 +375,8 @@ export const TorrentManagerView: React.FC = () => {
       setManagerTrackerFilter: s.setManagerTrackerFilter,
       searchQuery: s.searchQuery,
       setDeleteModalTarget: s.setDeleteModalTarget,
+      filterHideNotice: s.filterHideNotice,
+      setFilterHideNotice: s.setFilterHideNotice,
     }))
   );
 
@@ -442,6 +440,28 @@ export const TorrentManagerView: React.FC = () => {
     y: 0,
     torrentId: '',
   });
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const [contextMenuPos, setContextMenuPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!contextMenu.visible) {
+      setContextMenuPos(null);
+      return;
+    }
+    const el = contextMenuRef.current;
+    const width = el ? el.getBoundingClientRect().width : 208;
+    const height = el ? el.getBoundingClientRect().height : 320;
+    setContextMenuPos(
+      computeContextMenuPosition(
+        contextMenu.x,
+        contextMenu.y,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight
+      )
+    );
+  }, [contextMenu.visible, contextMenu.x, contextMenu.y, contextMenu.torrentId]);
 
   // WKWebView drops window.alert(), so operation failures use an in-app modal.
   const [notice, setNotice] = useState<string | null>(null);
@@ -1375,6 +1395,31 @@ export const TorrentManagerView: React.FC = () => {
             >
               Dismiss
             </button>
+          </div>
+        )}
+        {/* Filter-hide notice after adding a torrent (ASI-45) */}
+        {filterHideNotice && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-amber-950/40 border-b border-amber-800/60 text-xs text-amber-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+              <span className="truncate">{filterHideNotice}</span>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setManagerCategoryFilter('all')}
+                className="px-2 py-0.5 rounded text-[10px] bg-amber-600/30 hover:bg-amber-600/50 text-white border border-amber-500/40 transition"
+              >
+                Show All Torrents
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterHideNotice(null)}
+                className="px-2 py-0.5 rounded text-[10px] bg-[#262626] hover:bg-[#333333] text-white border border-[#404040] transition"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
         {/* Data Table: Classic Grid */}
@@ -2371,7 +2416,20 @@ export const TorrentManagerView: React.FC = () => {
 
         return (
           <div
-            style={{ top: contextMenu.y, left: contextMenu.x }}
+            ref={contextMenuRef}
+            style={
+              contextMenuPos ?? {
+                ...computeContextMenuPosition(
+                  contextMenu.x,
+                  contextMenu.y,
+                  208,
+                  320,
+                  window.innerWidth,
+                  window.innerHeight
+                ),
+                visibility: 'hidden',
+              }
+            }
             className="fixed z-50 w-52 bg-[#1f1f1f] border border-[#333333] rounded shadow-2xl py-1 text-xs select-none"
             onClick={(e) => e.stopPropagation()}
           >
@@ -2521,14 +2579,15 @@ export const TorrentManagerView: React.FC = () => {
                 try {
                   await invoke('open_torrent_folder', { path: resolveTorrentDataDir(t) });
                 } catch (err: unknown) {
-                  showNotice(`Could not reveal in Finder:\n${err}`);
+                  const target = revealTargetLabel(isMac);
+                  showNotice(`Could not reveal in ${target}:\n${err}`);
                 }
               }
             }}
             className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#e50914] text-white text-left transition"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>Show in Finder</span>
+            <span>{`Show in ${revealTargetLabel(isMac)}`}</span>
           </button>
           <button
             onClick={() => {

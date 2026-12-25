@@ -1,3 +1,4 @@
+pub mod asset_scope;
 pub mod disc_detector;
 pub mod geo;
 pub mod keyring;

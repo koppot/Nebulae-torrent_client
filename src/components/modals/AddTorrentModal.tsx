@@ -6,6 +6,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { InspectTorrentResult, TorrentContentMatch, FileWithPath, StagedTorrentRename } from '../../types';
 import { errorMessage as toErrorMessage } from '../../utils/errors';
 import { readTorrentFileAsDataUrl } from '../../utils/openPath';
+import { getFilterHideNotice } from '../../lib/addTorrentFilterNotice';
 import AddTorrentFileTree from './AddTorrentFileTree';
 import {
   X,
@@ -32,6 +33,8 @@ export const AddTorrentModal: React.FC = () => {
     completeAddTorrentSource,
     addTorrentRejection,
     setAddTorrentRejection,
+    managerCategoryFilter,
+    setFilterHideNotice,
   } = useUiStore();
   const { addTorrent, addTorrentStaged, inspectTorrent, matchTorrentContent, applyTorrentRenames, selectTorrentFile, selectDownloadDirectory } = useTorrentStore();
   const { settings, addRecentDirectory, engineMode } = useSettingsStore();
@@ -68,6 +71,7 @@ export const AddTorrentModal: React.FC = () => {
   const [stagedRootName, setStagedRootName] = useState('');
   const [stagedExcluded, setStagedExcluded] = useState<Set<number>>(new Set());
   const [stagedRenames, setStagedRenames] = useState<StagedTorrentRename[]>([]);
+  const [verifyBeforeStart, setVerifyBeforeStart] = useState(false);
 
   // The staged flow needs the Transmission engine (batch file selection +
   // torrent-rename-path). Remote/server engines keep the plain add path.
@@ -81,6 +85,7 @@ export const AddTorrentModal: React.FC = () => {
     setStagedRootName(inspectPreview?.name ?? '');
     setStagedExcluded(new Set());
     setStagedRenames([]);
+    setVerifyBeforeStart(false);
   }, [inspectPreview]);
 
 
@@ -195,6 +200,7 @@ export const AddTorrentModal: React.FC = () => {
       // keeps working through the plain add path below.
       if (stagingSupported && inspectPreview) {
         const trimmedRoot = stagedRootName.trim();
+        const willVerify = verifyBeforeStart;
         await addTorrentStaged({
           source,
           download_dir: targetDir || null,
@@ -204,9 +210,14 @@ export const AddTorrentModal: React.FC = () => {
           renames: stagedRenames,
           excluded_files: Array.from(stagedExcluded),
           start_after_apply: startImmediately,
+          verify_before_start: willVerify,
         });
+        setFilterHideNotice(getFilterHideNotice(managerCategoryFilter, startImmediately, willVerify));
       } else {
         await addTorrent(source, targetDir, selectedFileBytes || undefined);
+        setFilterHideNotice(
+          getFilterHideNotice(managerCategoryFilter, !settings.do_not_start_automatically, false)
+        );
       }
       if (targetDir && !isRemoteEngine) {
         await addRecentDirectory(targetDir);
@@ -221,6 +232,7 @@ export const AddTorrentModal: React.FC = () => {
       setStagedRootName('');
       setStagedExcluded(new Set());
       setStagedRenames([]);
+      setVerifyBeforeStart(false);
       completeAddTorrentSource();
     } catch (err: unknown) {
       setErrorMessage(toErrorMessage(err, 'Failed to add torrent'));
@@ -680,6 +692,21 @@ export const AddTorrentModal: React.FC = () => {
                   )}
                 </div>
 
+                {stagingSupported && (
+                  <div className="border-t border-[#2a2a2a] pt-2">
+                    <label className="block text-[11px] text-[#a3a3a3] mb-1">
+                      Root Folder Name (on disk)
+                    </label>
+                    <input
+                      type="text"
+                      value={stagedRootName}
+                      onChange={(e) => setStagedRootName(e.target.value)}
+                      placeholder={inspectPreview.name}
+                      className="w-full px-2.5 py-1 rounded bg-[#141414] border border-[#333333] text-white font-mono text-[11px] focus:outline-none focus:border-[#e50914]"
+                    />
+                  </div>
+                )}
+
                 {showFilePreviewList && inspectPreview.files.length > 0 && stagingSupported && (
                   <div className="border-t border-[#2a2a2a] pt-1.5">
                     <AddTorrentFileTree
@@ -894,6 +921,21 @@ export const AddTorrentModal: React.FC = () => {
 
           {/* Download Options Checkboxes */}
           <div className="pt-2 border-t border-[#333333] space-y-1.5">
+            {stagingSupported &&
+              inspectPreview &&
+              (stagedRenames.length > 0 ||
+                (stagedRootName.trim() !== '' && stagedRootName.trim() !== inspectPreview.name) ||
+                (contentMatch !== null && contentMatch.matched_count > 0)) && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={verifyBeforeStart}
+                    onChange={(e) => setVerifyBeforeStart(e.target.checked)}
+                    className="rounded border-[#333333] bg-[#1f1f1f] text-[#e50914] focus:ring-0"
+                  />
+                  <span className="text-white">Verify existing files before starting</span>
+                </label>
+              )}
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"

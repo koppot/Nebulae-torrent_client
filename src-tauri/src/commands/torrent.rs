@@ -810,6 +810,7 @@ pub async fn get_torrent_details(
 
 #[tauri::command]
 pub async fn add_torrent(
+    app: tauri::AppHandle,
     source: String,
     download_dir: Option<String>,
     bytes: Option<Vec<u8>>,
@@ -817,6 +818,9 @@ pub async fn add_torrent(
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         if let Some(raw) = bytes {
             if !raw.is_empty() {
@@ -831,12 +835,16 @@ pub async fn add_torrent(
 
 #[tauri::command]
 pub async fn add_torrent_bytes(
+    app: tauri::AppHandle,
     bytes: Vec<u8>,
     download_dir: Option<String>,
     engine: State<'_, SharedEngine>,
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         engine.add_torrent_from_bytes(&bytes, download_dir.as_deref())
     })
@@ -891,15 +899,23 @@ pub struct StagedTorrentAdd {
     /// Start the torrent after every staged edit applied successfully.
     #[serde(default)]
     pub start_after_apply: bool,
+    /// Run a full hash verification (torrent-verify) before starting,
+    /// e.g. after renaming existing files or the root folder onto existing data.
+    #[serde(default)]
+    pub verify_before_start: bool,
 }
 
 #[tauri::command]
 pub async fn add_torrent_staged(
+    app: tauri::AppHandle,
     staged: StagedTorrentAdd,
     engine: State<'_, SharedEngine>,
 ) -> Result<String, String> {
     let engine = engine.inner().clone();
     let download_dir = resolve_engine_download_dir(staged.download_dir)?;
+    if let Some(dir) = download_dir.as_deref() {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
     tokio::task::spawn_blocking(move || {
         // 1. Add PAUSED so nothing downloads before the content is correct.
         let id = match staged.bytes {
@@ -948,6 +964,13 @@ pub async fn add_torrent_staged(
         // torrent stays PAUSED (nothing downloads with the wrong layout);
         // the user can fix it in the torrent's Files tab or remove it.
         if apply_errors.is_empty() {
+            if staged.verify_before_start {
+                if let Err(e) = engine.force_recheck(&id) {
+                    return Err(format!(
+                        "torrent '{id}' was added PAUSED, but verification could not be started: {e}"
+                    ));
+                }
+            }
             if staged.start_after_apply {
                 if let Err(e) = engine.resume_torrent(&id) {
                     return Err(format!(
@@ -2524,11 +2547,12 @@ fn linux_pick_file(title: &str, filter: Option<(&str, &str)>) -> Result<Option<S
 }
 
 #[tauri::command]
-pub async fn select_download_directory() -> Result<Option<String>, String> {
-    tokio::task::spawn_blocking(|| {
-        #[cfg(target_os = "macos")]
-        {
-            let script = r#"
+pub async fn select_download_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let picked: Option<String> =
+        tokio::task::spawn_blocking(|| -> Result<Option<String>, String> {
+            #[cfg(target_os = "macos")]
+            {
+                let script = r#"
             with timeout of 86400 seconds
                 try
                     tell application (path to frontmost application as text)
@@ -2540,32 +2564,36 @@ pub async fn select_download_directory() -> Result<Option<String>, String> {
                 end try
             end timeout
             "#;
-            let output = std::process::Command::new("osascript")
-                .arg("-e")
-                .arg(script)
-                .output()
-                .map_err(|e| format!("Failed to open directory picker: {e}"))?;
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if path.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(path))
+                let output = std::process::Command::new("osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .output()
+                    .map_err(|e| format!("Failed to open directory picker: {e}"))?;
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if path.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(path))
+                }
             }
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let picked = rfd::FileDialog::new()
-                .set_title("Select Download Directory")
-                .pick_folder();
-            Ok(picked.map(|p| p.to_string_lossy().to_string()))
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            linux_pick_dir("Select Download Directory")
-        }
-    })
-    .await
-    .map_err(|e| format!("Directory picker task error: {e}"))?
+            #[cfg(target_os = "windows")]
+            {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Select Download Directory")
+                    .pick_folder();
+                Ok(picked.map(|p| p.to_string_lossy().to_string()))
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            {
+                linux_pick_dir("Select Download Directory")
+            }
+        })
+        .await
+        .map_err(|e| format!("Directory picker task error: {e}"))??;
+    if let Some(ref dir) = picked {
+        crate::utils::asset_scope::allow_asset_dir(&app, dir);
+    }
+    Ok(picked)
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -2586,14 +2614,56 @@ pub fn get_system_path_presets() -> Result<SystemPathPresets, String> {
     })
 }
 
+/// Normalize a Windows filesystem path for `explorer.exe`: replace forward
+/// slashes with backslashes, strip verbatim `\\?\` / `\\?\UNC\` prefixes, and
+/// collapse redundant internal separators (preserving a leading `\\` for UNC).
+#[allow(dead_code)]
+pub(crate) fn normalize_windows_explorer_path(path: &str) -> String {
+    let mut s = path.trim().replace('/', "\\");
+    if let Some(rest) = s.strip_prefix("\\\\?\\UNC\\") {
+        s = format!("\\\\{rest}");
+    } else if let Some(rest) = s.strip_prefix("\\\\?\\") {
+        s = rest.to_string();
+    }
+    let unc = s.starts_with("\\\\");
+    let mut out = String::with_capacity(s.len());
+    let mut prev_sep = false;
+    for (i, ch) in s.chars().enumerate() {
+        if ch == '\\' {
+            if i < 2 && unc {
+                out.push('\\');
+                prev_sep = true;
+                continue;
+            }
+            if !prev_sep {
+                out.push('\\');
+            }
+            prev_sep = true;
+        } else {
+            out.push(ch);
+            prev_sep = false;
+        }
+    }
+    // Trim trailing separator unless path is a drive root like `C:\`.
+    while out.ends_with('\\') && out.len() > 3 && !(out.len() == 2 && unc) {
+        out.pop();
+    }
+    out
+}
+
 /// Open a torrent's on-disk folder in the OS file manager. The frontend
 /// invokes this for the media view's folder button and the manager's
-/// "Show in Finder" context action; before this command existed every call
-/// rejected with "command not found" and was swallowed by the UI, so the
-/// buttons appeared completely dead.
+/// "Show in Finder" / "Show in Explorer" context action; before this command
+/// existed every call rejected with "command not found" and was swallowed by
+/// the UI, so the buttons appeared completely dead.
 #[tauri::command]
 pub async fn open_torrent_folder(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        let win_path = normalize_windows_explorer_path(&path);
+        #[cfg(target_os = "windows")]
+        let p = std::path::PathBuf::from(&win_path);
+        #[cfg(not(target_os = "windows"))]
         let p = std::path::PathBuf::from(&path);
         if !p.exists() {
             return Err(format!("Path does not exist on disk: {path}"));
@@ -2610,11 +2680,11 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         let opened = if p.is_dir() {
             crate::utils::process::create_hidden_command("explorer")
-                .arg(&p)
+                .arg(&win_path)
                 .status()
         } else {
             crate::utils::process::create_hidden_command("explorer")
-                .arg(format!("/select,{}", p.display()))
+                .arg(format!("/select,{win_path}"))
                 .status()
         };
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -2639,6 +2709,35 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn staged_torrent_add_defaults_verify_before_start_false() {
+        let raw =
+            r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":true}"#;
+        let parsed: super::StagedTorrentAdd = serde_json::from_str(raw).unwrap();
+        assert!(!parsed.verify_before_start);
+
+        let raw_true = r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":false,"verify_before_start":true}"#;
+        let parsed_true: super::StagedTorrentAdd = serde_json::from_str(raw_true).unwrap();
+        assert!(parsed_true.verify_before_start);
+    }
+
+    #[test]
+    fn normalize_windows_explorer_path_handles_mixed_slashes_and_verbatim_prefix() {
+        assert_eq!(
+            super::normalize_windows_explorer_path("C:/Torrents\\Outlanders (1986)/"),
+            r"C:\Torrents\Outlanders (1986)"
+        );
+        assert_eq!(
+            super::normalize_windows_explorer_path(r"\\?\D:\Torrents/Cutie Honey//BDMV"),
+            r"D:\Torrents\Cutie Honey\BDMV"
+        );
+        assert_eq!(
+            super::normalize_windows_explorer_path(r"\\?\UNC\server\share/movies\disc1"),
+            r"\\server\share\movies\disc1"
+        );
+        assert_eq!(super::normalize_windows_explorer_path(r"D:/"), r"D:\");
+    }
+
     #[test]
     fn create_job_is_single_cancellable_and_cleared_on_every_exit() {
         let job = CreateTorrentJob::default();

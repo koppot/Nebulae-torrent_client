@@ -78,6 +78,7 @@ export interface StagedTorrentAdd {
   renames: StagedTorrentRename[];
   excluded_files: number[];
   start_after_apply: boolean;
+  verify_before_start?: boolean;
 }
 
 export interface TorrentContentMatch {

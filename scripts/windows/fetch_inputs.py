@@ -90,10 +90,14 @@ def ensure(name: str, entry: dict, cache: Path, offline: bool = False) -> Path:
     dest = cache / entry["file"]
     if matches(dest, entry):
         return dest
+    if offline:
+        if dest.exists():
+            raise FetchError(
+                f"{name}: {entry['file']} failed size/SHA-256 verification (left untouched because --offline/--verify-only was given)"
+            )
+        raise FetchError(f"{name}: {entry['file']} is not in the cache and --offline was given")
     if dest.exists():
         dest.unlink()
-    if offline:
-        raise FetchError(f"{name}: {entry['file']} is not in the cache and --offline was given")
     part = dest.with_name(dest.name + ".part")
     last: Exception | None = None
     for attempt, delay in enumerate((0, *_RETRY_DELAYS)):

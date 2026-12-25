@@ -230,8 +230,12 @@ export const SettingsModal: React.FC = () => {
     setIsSaving(true);
     setStatusMessage(null);
     try {
-      await storeSaveSettings(pendingChanges);
+      const warning = await storeSaveSettings(pendingChanges);
       setPendingChanges({});
+      if (warning) {
+        setStatusMessage(warning);
+        return false;
+      }
       setStatusMessage('Preferences applied successfully');
       setTimeout(() => setStatusMessage(null), 3500);
       return true;

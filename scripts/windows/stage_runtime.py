@@ -439,6 +439,24 @@ def stage_vlc(cache: Path, inputs: dict, rec: Recorder, patched: Path | None,
                     rec.replace(f, target, provenance)
                 else:
                     rec.copy(f, target, provenance)
+        # Round 31 decision (2026-12-25): the two libbluray 1.5.0 jars are
+        # required in BOTH resources/vlc/plugins/access/ (next to
+        # liblibbluray_plugin.dll) AND resources/vlc/ (kept as in 0.2.8/0.2.9).
+        access_dir = dest / "plugins" / "access"
+        for jar in REQUIRED_BD_JARS:
+            access_jar = access_dir / jar
+            root_jar = dest / jar
+            src_jar = (
+                patched / "plugins" / "access" / jar
+                if (patched / "plugins" / "access" / jar).is_file()
+                else patched / jar
+            )
+            if not src_jar.is_file():
+                fail(f"required BD-J 1.5.0 jar '{jar}' not found in {patched}")
+            if not access_jar.is_file():
+                rec.copy(src_jar, access_jar, f"{provenance} (required copy in plugins/access)")
+            if not root_jar.is_file():
+                rec.copy(src_jar, root_jar, f"{provenance} (required copy in resources/vlc)")
     else:
         # Structured single-directory modified packaging: the stock tree now
         # exists under dest, so these three files are replaces, not copies.
@@ -449,6 +467,7 @@ def stage_vlc(cache: Path, inputs: dict, rec: Recorder, patched: Path | None,
         for jar in REQUIRED_BD_JARS:
             jar_src = patched / "plugins" / "access" / jar if (patched / "plugins" / "access" / jar).is_file() else patched / jar
             rec.copy(jar_src, access_dir / jar, provenance)
+            rec.copy(jar_src, dest / jar, f"{provenance} (required copy in resources/vlc)")
 
     # Gate: the modified bluray plugin must have survived the overlay — a
     # stock plugin staged by the stock tree and never replaced must fail here.

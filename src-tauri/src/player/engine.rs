@@ -159,6 +159,10 @@ pub struct VlcLib {
         Option<unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void) -> c_int>,
     pub libvlc_event_detach:
         Option<unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void)>,
+    pub libvlc_log_set: Option<
+        unsafe extern "C" fn(*mut c_void, crate::player::vlc_log::VlcLogCallback, *mut c_void),
+    >,
+    pub libvlc_log_get_context: Option<crate::player::vlc_log::VlcLogGetContext>,
 }
 
 /// Mirror of libvlc_rd_description_t (C layout, header-verified).
@@ -1394,6 +1398,8 @@ impl VlcLib {
             libvlc_media_player_is_seekable: sym_opt!("libvlc_media_player_is_seekable": unsafe extern "C" fn(*mut c_void) -> c_int),
             libvlc_event_attach: sym_opt!("libvlc_event_attach": unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void) -> c_int),
             libvlc_event_detach: sym_opt!("libvlc_event_detach": unsafe extern "C" fn(*mut c_void, c_int, VlcEventCallback, *mut c_void)),
+            libvlc_log_set: sym_opt!("libvlc_log_set": unsafe extern "C" fn(*mut c_void, crate::player::vlc_log::VlcLogCallback, *mut c_void)),
+            libvlc_log_get_context: sym_opt!("libvlc_log_get_context": crate::player::vlc_log::VlcLogGetContext),
             lib,
             deps,
         }
@@ -1605,11 +1611,14 @@ impl VlcSession {
             // menu), which is why folder Blu-ray showed no Menu button and
             // no chapter controls. VLC 3 exposes both via bluray:// /
             // dvd://.
-            // Diagnostic: route VLC's internal log into a file via a C shim
-            // (libvlc_log_set needs a variadic C callback, which stable Rust
-            // cannot express). NEBULAE_VLC_LOG=<path to shim dylib>.
+            // Diagnostic: route VLC/libbluray/BD-J logs into the rotated app log
+            // file (<logs_dir>/nebulae_vlc.log; WARN/ERROR by default, verbose
+            // when NEBULAE_VLC_VERBOSE=1). Keep the legacy NEBULAE_VLC_LOG shim
+            // override if explicitly set.
             if let Some(shim) = std::env::var_os("NEBULAE_VLC_LOG") {
                 install_vlc_log_shim(std::path::Path::new(&shim), instance);
+            } else if let Ok(app_paths) = crate::utils::paths::AppPaths::init() {
+                crate::player::vlc_log::install(lib, instance, &app_paths.logs_dir);
             }
             let is_dir = std::path::Path::new(path).is_dir();
             let media = if is_dir {
