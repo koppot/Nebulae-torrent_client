@@ -362,6 +362,8 @@ export const TorrentManagerView: React.FC = () => {
     setManagerTrackerFilter,
     searchQuery,
     setDeleteModalTarget,
+    filterHideNotice,
+    setFilterHideNotice,
   } = useUiStore(
     useShallow((s) => ({
       activeManagerTab: s.activeManagerTab,
@@ -372,6 +374,8 @@ export const TorrentManagerView: React.FC = () => {
       setManagerTrackerFilter: s.setManagerTrackerFilter,
       searchQuery: s.searchQuery,
       setDeleteModalTarget: s.setDeleteModalTarget,
+      filterHideNotice: s.filterHideNotice,
+      setFilterHideNotice: s.setFilterHideNotice,
     }))
   );
 
@@ -1368,6 +1372,31 @@ export const TorrentManagerView: React.FC = () => {
             >
               Dismiss
             </button>
+          </div>
+        )}
+        {/* Filter-hide notice after adding a torrent (ASI-45) */}
+        {filterHideNotice && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-amber-950/40 border-b border-amber-800/60 text-xs text-amber-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+              <span className="truncate">{filterHideNotice}</span>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setManagerCategoryFilter('all')}
+                className="px-2 py-0.5 rounded text-[10px] bg-amber-600/30 hover:bg-amber-600/50 text-white border border-amber-500/40 transition"
+              >
+                Show All Torrents
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterHideNotice(null)}
+                className="px-2 py-0.5 rounded text-[10px] bg-[#262626] hover:bg-[#333333] text-white border border-[#404040] transition"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
         {/* Data Table: Classic Grid */}

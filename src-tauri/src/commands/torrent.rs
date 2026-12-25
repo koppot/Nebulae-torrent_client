@@ -891,6 +891,10 @@ pub struct StagedTorrentAdd {
     /// Start the torrent after every staged edit applied successfully.
     #[serde(default)]
     pub start_after_apply: bool,
+    /// Run a full hash verification (torrent-verify) before starting,
+    /// e.g. after renaming existing files or the root folder onto existing data.
+    #[serde(default)]
+    pub verify_before_start: bool,
 }
 
 #[tauri::command]
@@ -948,6 +952,13 @@ pub async fn add_torrent_staged(
         // torrent stays PAUSED (nothing downloads with the wrong layout);
         // the user can fix it in the torrent's Files tab or remove it.
         if apply_errors.is_empty() {
+            if staged.verify_before_start {
+                if let Err(e) = engine.force_recheck(&id) {
+                    return Err(format!(
+                        "torrent '{id}' was added PAUSED, but verification could not be started: {e}"
+                    ));
+                }
+            }
             if staged.start_after_apply {
                 if let Err(e) = engine.resume_torrent(&id) {
                     return Err(format!(
@@ -2681,6 +2692,17 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn staged_torrent_add_defaults_verify_before_start_false() {
+        let raw = r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":true}"#;
+        let parsed: super::StagedTorrentAdd = serde_json::from_str(raw).unwrap();
+        assert!(!parsed.verify_before_start);
+
+        let raw_true = r#"{"source":"x.torrent","renames":[],"excluded_files":[],"start_after_apply":false,"verify_before_start":true}"#;
+        let parsed_true: super::StagedTorrentAdd = serde_json::from_str(raw_true).unwrap();
+        assert!(parsed_true.verify_before_start);
+    }
+
     #[test]
     fn normalize_windows_explorer_path_handles_mixed_slashes_and_verbatim_prefix() {
         assert_eq!(
