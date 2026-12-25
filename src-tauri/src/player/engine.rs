@@ -1585,7 +1585,15 @@ impl VlcSession {
             // software blender, which composites bit-perfect subpictures directly into the video
             // buffer before D3D11 presentation, matching macOS behavior and completely eliminating
             // the unwanted lines.
-            args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
+            // Experiment switch (off by default): NEBULAE_ENABLE_D3D11_HW_BLENDING=1 omits this flag.
+            let d3d11_exp = std::env::var("NEBULAE_ENABLE_D3D11_HW_BLENDING").ok();
+            if should_disable_d3d11_hw_blending(d3d11_exp.as_deref()) {
+                args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
+            } else {
+                tracing::warn!(
+                    "EXPERIMENT-NOT-FOR-RELEASE: NEBULAE_ENABLE_D3D11_HW_BLENDING is set; omitting --no-direct3d11-hw-blending"
+                );
+            }
         }
         let argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr() as *const c_char).collect();
         unsafe {
@@ -2350,5 +2358,34 @@ mod tests {
         assert!(is_bluray_media_path(&bd_iso.to_string_lossy()));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Returns `true` when Nebulae should pass `--no-direct3d11-hw-blending` on
+/// Windows (the default shipped behavior). Setting the off-by-default
+/// experiment env var `NEBULAE_ENABLE_D3D11_HW_BLENDING` to `1`, `true`, or
+/// `yes` (case-insensitive) omits the flag so Windows testers can compare
+/// D3D11 hardware subpicture blending against software blending (ASI-48/49).
+#[allow(dead_code)]
+pub(crate) fn should_disable_d3d11_hw_blending(env_val: Option<&str>) -> bool {
+    !matches!(
+        env_val.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    )
+}
+
+#[cfg(test)]
+mod vlc_d3d11_experiment_tests {
+    use super::should_disable_d3d11_hw_blending;
+
+    #[test]
+    fn d3d11_hw_blending_stays_disabled_by_default() {
+        assert!(should_disable_d3d11_hw_blending(None));
+        assert!(should_disable_d3d11_hw_blending(Some("")));
+        assert!(should_disable_d3d11_hw_blending(Some("0")));
+        assert!(should_disable_d3d11_hw_blending(Some("false")));
+        assert!(!should_disable_d3d11_hw_blending(Some("1")));
+        assert!(!should_disable_d3d11_hw_blending(Some("true")));
+        assert!(!should_disable_d3d11_hw_blending(Some("YES")));
     }
 }
