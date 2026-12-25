@@ -362,6 +362,13 @@ unsafe fn platform_vsnprintf(
     }
 }
 
+/// Run a callback body inside `std::panic::catch_unwind` so a Rust panic can
+/// never unwind across the `extern "C"` boundary into `libvlc`.
+/// Returns `true` when the closure completed normally, `false` if a panic was caught.
+fn catch_callback_panic<F: FnOnce()>(f: F) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_ok()
+}
+
 /// Callback invoked by `libvlc_log_set`.
 ///
 /// # Safety
@@ -373,18 +380,22 @@ pub unsafe extern "C" fn vlc_log_callback(
     fmt: *const c_char,
     args: *mut c_void,
 ) {
-    if !should_record_level(level, is_verbose_enabled()) {
-        return;
-    }
-    let module = if !ctx.is_null() {
-        if let Some(state) = GET_CONTEXT_FN.get() {
-            if let Some(get_ctx) = state.get_context {
-                let mut m: *const c_char = std::ptr::null();
-                let mut f: *const c_char = std::ptr::null();
-                let mut line: c_uint = 0;
-                get_ctx(ctx, &mut m, &mut f, &mut line);
-                if !m.is_null() {
-                    CStr::from_ptr(m).to_string_lossy().into_owned()
+    let _ = catch_callback_panic(|| {
+        if !should_record_level(level, is_verbose_enabled()) {
+            return;
+        }
+        let module = if !ctx.is_null() {
+            if let Some(state) = GET_CONTEXT_FN.get() {
+                if let Some(get_ctx) = state.get_context {
+                    let mut m: *const c_char = std::ptr::null();
+                    let mut f: *const c_char = std::ptr::null();
+                    let mut line: c_uint = 0;
+                    get_ctx(ctx, &mut m, &mut f, &mut line);
+                    if !m.is_null() {
+                        CStr::from_ptr(m).to_string_lossy().into_owned()
+                    } else {
+                        String::new()
+                    }
                 } else {
                     String::new()
                 }
@@ -393,18 +404,16 @@ pub unsafe extern "C" fn vlc_log_callback(
             }
         } else {
             String::new()
-        }
-    } else {
-        String::new()
-    };
+        };
 
-    if let Some(msg) = format_vlc_va(fmt, args) {
-        if let Ok(mut guard) = GLOBAL_WRITER.lock() {
-            if let Some(writer) = guard.as_mut() {
-                writer.write_entry(level, &module, &msg);
+        if let Some(msg) = format_vlc_va(fmt, args) {
+            if let Ok(mut guard) = GLOBAL_WRITER.lock() {
+                if let Some(writer) = guard.as_mut() {
+                    writer.write_entry(level, &module, &msg);
+                }
             }
         }
-    }
+    });
 }
 
 /// Record a pre-formatted message directly into the configured global writer
@@ -632,5 +641,43 @@ mod tests {
         assert!(contents.contains("'[REDACTED_PATH]'"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn null_va_list_guard_handles_plain_and_percent_format_without_vsnprintf() {
+        // Real libVLC 3.0 always initializes va_list via va_start(ap, format)
+        // in src/misc/messages.c (vlc_vaLog). Only defensive callers or unit
+        // tests pass a null va_list; verify we return the literal safely.
+        let plain = std::ffi::CString::new("plain diagnostic line").unwrap();
+        let with_spec = std::ffi::CString::new("value=%s code=%d").unwrap();
+        unsafe {
+            assert_eq!(
+                format_vlc_va(plain.as_ptr(), std::ptr::null_mut()).as_deref(),
+                Some("plain diagnostic line")
+            );
+            assert_eq!(
+                format_vlc_va(with_spec.as_ptr(), std::ptr::null_mut()).as_deref(),
+                Some("value=%s code=%d")
+            );
+            assert_eq!(format_vlc_va(std::ptr::null(), std::ptr::null_mut()), None);
+        }
+    }
+
+    #[test]
+    fn callback_panic_guard_swallows_panic_without_unwinding() {
+        assert!(catch_callback_panic(|| {}));
+        assert!(!catch_callback_panic(|| {
+            panic!("simulated panic inside vlc_log_callback");
+        }));
+        // Also ensure null fmt/args through the extern "C" callback never crashes.
+        unsafe {
+            vlc_log_callback(
+                std::ptr::null_mut(),
+                LIBVLC_ERROR,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            );
+        }
     }
 }
