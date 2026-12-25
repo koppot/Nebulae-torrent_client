@@ -88,28 +88,131 @@ pub fn should_record_level(level: c_int, verbose: bool) -> bool {
     verbose || level >= LIBVLC_WARNING
 }
 
-/// Redact tracker secrets and local disc/user paths while preserving scheme
-/// prefixes (`bluray:///`, `dvd:///`, `file://`) and diagnostic messages.
+fn is_runtime_jar_or_jre_path(path: &str) -> bool {
+    let norm = path.replace('\\', "/").to_ascii_lowercase();
+    if norm.contains("/bdmv") || norm.contains("/video_ts") {
+        return false;
+    }
+    let has_runtime_marker = norm.contains("resources/vlc")
+        || norm.contains("plugins/access")
+        || norm.contains("share/java")
+        || norm.contains("resources/jre")
+        || (norm.contains("libbluray") && norm.contains(".jar"));
+    let is_media_file = [
+        ".iso", ".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".vob", ".png", ".jpg",
+    ]
+    .iter()
+    .any(|ext| norm.ends_with(ext));
+    has_runtime_marker && !is_media_file
+}
+
+fn redact_home_username(path: &str) -> String {
+    static RE_WIN_USER: OnceLock<Regex> = OnceLock::new();
+    static RE_UNIX_USER: OnceLock<Regex> = OnceLock::new();
+    let out = RE_WIN_USER
+        .get_or_init(|| {
+            Regex::new(r"(?i)([a-z]:[\\/]Users[\\/])([^\\/\s'\x22,;)]+)").expect("valid regex")
+        })
+        .replace_all(path, "${1}[USER]");
+    RE_UNIX_USER
+        .get_or_init(|| Regex::new(r"(/(?:Users|home)/)([^/\s'\x22,;)]+)").expect("valid regex"))
+        .replace_all(&out, "${1}[USER]")
+        .into_owned()
+}
+
+/// Redact tracker secrets, home-directory usernames, and local disc/torrent
+/// content paths while keeping libVLC / libbluray JAR search directories and
+/// diagnostic messages readable.
 pub fn sanitize_vlc_message(msg: &str) -> String {
+    static RE_QUOTED_PATH: OnceLock<Regex> = OnceLock::new();
     static RE_SCHEME_PATH: OnceLock<Regex> = OnceLock::new();
     static RE_WIN_PATH: OnceLock<Regex> = OnceLock::new();
-    static RE_UNIX_HOME: OnceLock<Regex> = OnceLock::new();
+    static RE_UNIX_PATH: OnceLock<Regex> = OnceLock::new();
+    static RE_PASSKEY_KV: OnceLock<Regex> = OnceLock::new();
 
     let clean = SafeLogger::sanitize(msg);
+    // Also scrub common key=value secrets that VLC/HTTP modules can emit.
+    let clean = RE_PASSKEY_KV
+        .get_or_init(|| {
+            Regex::new(
+                r"(?i)\b(token|passkey|password|passwd|authkey|cookie|secret)=([^\s&'\x22,;)]+)",
+            )
+            .expect("valid regex")
+        })
+        .replace_all(&clean, "${1}=[REDACTED]")
+        .into_owned();
+
+    // First handle quoted paths (which may contain spaces, e.g. 'C:\Program Files\Nebulae\...').
+    let clean = RE_QUOTED_PATH
+        .get_or_init(|| {
+            Regex::new(
+                r"(?i)(['\x22])((?:(?:bluray|dvd|file):///+)?(?:[a-z]:[\\/]|/(?:Volumes|Users|home|mnt|media|Applications)/)[^'\x22]+)(['\x22])",
+            )
+            .expect("valid regex")
+        })
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let q1 = &caps[1];
+            let p = &caps[2];
+            let q2 = &caps[3];
+            if is_runtime_jar_or_jre_path(p) {
+                format!("{q1}{}{q2}", redact_home_username(p))
+            } else if let Some(idx) = p.find(":///") {
+                format!("{q1}{}[REDACTED_PATH]{q2}", &p[..idx + 4])
+            } else {
+                format!("{q1}[REDACTED_PATH]{q2}")
+            }
+        })
+        .into_owned();
+
+    // Handle scheme-prefixed URIs (unquoted).
     let clean = RE_SCHEME_PATH
         .get_or_init(|| {
-            Regex::new(r"(?i)\b((?:bluray|dvd|file):///+)[^\s'\x22,;)]+").expect("valid regex")
+            Regex::new(r"(?i)\b((?:bluray|dvd|file):///+)([^\s'\x22,;)]+)").expect("valid regex")
         })
-        .replace_all(&clean, "${1}[REDACTED_PATH]");
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let scheme = &caps[1];
+            let rest = &caps[2];
+            if is_runtime_jar_or_jre_path(rest) {
+                format!("{scheme}{}", redact_home_username(rest))
+            } else {
+                format!("{scheme}[REDACTED_PATH]")
+            }
+        })
+        .into_owned();
+
+    // Handle unquoted Windows paths, keeping "C:\Program Files\..." intact when
+    // part of a runtime/jar search path.
     let clean = RE_WIN_PATH
-        .get_or_init(|| Regex::new(r"(?i)\b[a-z]:[\\/][^\s'\x22,;)]+").expect("valid regex"))
-        .replace_all(&clean, "[REDACTED_PATH]");
-    let clean = RE_UNIX_HOME
         .get_or_init(|| {
-            Regex::new(r"(?:/Volumes|/Users|/home|/mnt|/media)/[^\s'\x22,;)]+")
+            Regex::new(r"(?i)\b([a-z]:[\\/](?:Program Files(?: \(x86\))?[\\/])?[^\s'\x22,;)]+)")
                 .expect("valid regex")
         })
-        .replace_all(&clean, "[REDACTED_PATH]");
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let p = &caps[1];
+            if is_runtime_jar_or_jre_path(p) {
+                redact_home_username(p)
+            } else {
+                "[REDACTED_PATH]".to_string()
+            }
+        })
+        .into_owned();
+
+    // Handle unquoted Unix paths.
+    let clean = RE_UNIX_PATH
+        .get_or_init(|| {
+            Regex::new(r"(?:/Volumes|/Users|/home|/mnt|/media|/Applications)/[^\s'\x22,;)]+")
+                .expect("valid regex")
+        })
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let p = &caps[0];
+            if is_runtime_jar_or_jre_path(p) {
+                redact_home_username(p)
+            } else {
+                "[REDACTED_PATH]".to_string()
+            }
+        })
+        .into_owned();
+
     clean.trim_end_matches(&['\r', '\n'][..]).to_string()
 }
 
@@ -443,11 +546,86 @@ mod tests {
         let contents = fs::read_to_string(dir.join(VLC_LOG_FILE_NAME)).unwrap();
         assert!(!contents.contains("should be dropped"));
         assert!(contents.contains("[WARN]"));
-        assert!(contents.contains("libbluray-j2se-1.5.0.jar not found"));
+        assert!(
+            contents.contains("libbluray-j2se-1.5.0.jar not found"),
+            "missing warn line: {contents}"
+        );
         {
             let mut guard = GLOBAL_WRITER.lock().unwrap();
             *guard = None;
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn redaction_sample_preserves_jar_search_and_redacts_content_and_secrets() {
+        let dir = temp_log_dir("sample");
+        let mut log = RotatingVlcLog::new(dir.clone(), 16 * 1024);
+        let samples = [
+            (
+                LIBVLC_DEBUG,
+                "bluray",
+                r"bdj.c:76: Using libbluray.jar: C:\Program Files\Nebulae\resources\vlc\plugins\access\libbluray-j2se-1.5.0.jar",
+            ),
+            (
+                LIBVLC_DEBUG,
+                "bluray",
+                r"bdj.c:82: Checking libbluray.jar in C:\Users\alice\AppData\Local\Programs\Nebulae\resources\vlc\plugins\access\libbluray-awt-j2se-1.5.0.jar",
+            ),
+            (
+                LIBVLC_WARNING,
+                "bluray",
+                r"bdj.c:120: libbluray-j2se-1.5.0.jar not found in C:\Program Files\Nebulae\resources\vlc\plugins\access\ or C:\Program Files\Nebulae\resources\share\java\",
+            ),
+            (
+                LIBVLC_ERROR,
+                "bluray",
+                r"BD-J check: failed to start JVM for bluray:///D:/Movies/Outlanders/BDMV (jvm path: C:\Users\alice\AppData\Local\Programs\Nebulae\resources\jre\bin\server\jvm.dll)",
+            ),
+            (
+                LIBVLC_NOTICE,
+                "spudec",
+                r"selected subtitle track 2 (eng) for 'D:\Movies\Cutie Honey\BDMV\STREAM\00001.m2ts'",
+            ),
+            (
+                LIBVLC_WARNING,
+                "spudec",
+                r"failed to select subtitle track 2 (eng): decoder unavailable for bluray:///D:/Movies/Outlanders/BDMV",
+            ),
+            (
+                LIBVLC_ERROR,
+                "main",
+                r"failed to open '/Volumes/Media/Outlanders (1986).iso' (token=supersecretpasskey123)",
+            ),
+        ];
+
+        for (lvl, module, msg) in samples {
+            log.write_entry(lvl, module, msg);
+        }
+
+        let contents = fs::read_to_string(log.current_path()).unwrap();
+        println!("\n=== REDACTED VLC LOG SAMPLE ===\n{contents}=== END SAMPLE ===");
+
+        // Jar search directories and JRE path remain readable.
+        assert!(contents.contains(
+            r"C:\Program Files\Nebulae\resources\vlc\plugins\access\libbluray-j2se-1.5.0.jar"
+        ));
+        assert!(contents.contains(r"C:\Users\[USER]\AppData\Local\Programs\Nebulae\resources\vlc\plugins\access\libbluray-awt-j2se-1.5.0.jar"));
+        assert!(contents.contains(r"C:\Program Files\Nebulae\resources\share\java\"));
+        assert!(contents.contains(
+            r"C:\Users\[USER]\AppData\Local\Programs\Nebulae\resources\jre\bin\server\jvm.dll"
+        ));
+
+        // Home directory username, disc/content filenames, and secrets are redacted.
+        assert!(!contents.contains("alice"));
+        assert!(!contents.contains("Outlanders"));
+        assert!(!contents.contains("Cutie Honey"));
+        assert!(!contents.contains("00001.m2ts"));
+        assert!(!contents.contains("supersecretpasskey123"));
+        assert!(contents.contains("token=[REDACTED]"));
+        assert!(contents.contains("bluray:///[REDACTED_PATH]"));
+        assert!(contents.contains("'[REDACTED_PATH]'"));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
