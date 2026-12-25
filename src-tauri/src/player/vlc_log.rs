@@ -295,6 +295,11 @@ unsafe fn format_vlc_va(fmt: *const c_char, args: *mut c_void) -> Option<String>
     if fmt.is_null() {
         return None;
     }
+    // On System V AMD64 (Linux x86_64), va_list is a pointer to __va_list_tag;
+    // passing null into glibc vsnprintf can SIGSEGV even for literal strings.
+    if args.is_null() {
+        return Some(CStr::from_ptr(fmt).to_string_lossy().into_owned());
+    }
     let mut buf = vec![0u8; FORMAT_BUF_LEN];
     let written = platform_vsnprintf(buf.as_mut_ptr() as *mut c_char, buf.len(), fmt, args);
     if written < 0 {
