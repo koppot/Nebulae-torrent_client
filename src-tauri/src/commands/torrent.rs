@@ -2586,14 +2586,56 @@ pub fn get_system_path_presets() -> Result<SystemPathPresets, String> {
     })
 }
 
+/// Normalize a Windows filesystem path for `explorer.exe`: replace forward
+/// slashes with backslashes, strip verbatim `\\?\` / `\\?\UNC\` prefixes, and
+/// collapse redundant internal separators (preserving a leading `\\` for UNC).
+#[allow(dead_code)]
+pub(crate) fn normalize_windows_explorer_path(path: &str) -> String {
+    let mut s = path.trim().replace('/', "\\");
+    if let Some(rest) = s.strip_prefix("\\\\?\\UNC\\") {
+        s = format!("\\\\{rest}");
+    } else if let Some(rest) = s.strip_prefix("\\\\?\\") {
+        s = rest.to_string();
+    }
+    let unc = s.starts_with("\\\\");
+    let mut out = String::with_capacity(s.len());
+    let mut prev_sep = false;
+    for (i, ch) in s.chars().enumerate() {
+        if ch == '\\' {
+            if i < 2 && unc {
+                out.push('\\');
+                prev_sep = true;
+                continue;
+            }
+            if !prev_sep {
+                out.push('\\');
+            }
+            prev_sep = true;
+        } else {
+            out.push(ch);
+            prev_sep = false;
+        }
+    }
+    // Trim trailing separator unless path is a drive root like `C:\`.
+    while out.ends_with('\\') && out.len() > 3 && !(out.len() == 2 && unc) {
+        out.pop();
+    }
+    out
+}
+
 /// Open a torrent's on-disk folder in the OS file manager. The frontend
 /// invokes this for the media view's folder button and the manager's
-/// "Show in Finder" context action; before this command existed every call
-/// rejected with "command not found" and was swallowed by the UI, so the
-/// buttons appeared completely dead.
+/// "Show in Finder" / "Show in Explorer" context action; before this command
+/// existed every call rejected with "command not found" and was swallowed by
+/// the UI, so the buttons appeared completely dead.
 #[tauri::command]
 pub async fn open_torrent_folder(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        let win_path = normalize_windows_explorer_path(&path);
+        #[cfg(target_os = "windows")]
+        let p = std::path::PathBuf::from(&win_path);
+        #[cfg(not(target_os = "windows"))]
         let p = std::path::PathBuf::from(&path);
         if !p.exists() {
             return Err(format!("Path does not exist on disk: {path}"));
@@ -2610,11 +2652,11 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         let opened = if p.is_dir() {
             crate::utils::process::create_hidden_command("explorer")
-                .arg(&p)
+                .arg(&win_path)
                 .status()
         } else {
             crate::utils::process::create_hidden_command("explorer")
-                .arg(format!("/select,{}", p.display()))
+                .arg(format!("/select,{win_path}"))
                 .status()
         };
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -2639,6 +2681,26 @@ pub async fn open_torrent_folder(path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normalize_windows_explorer_path_handles_mixed_slashes_and_verbatim_prefix() {
+        assert_eq!(
+            super::normalize_windows_explorer_path("C:/Torrents\\Outlanders (1986)/"),
+            r"C:\Torrents\Outlanders (1986)"
+        );
+        assert_eq!(
+            super::normalize_windows_explorer_path(r"\\?\D:\Torrents/Cutie Honey//BDMV"),
+            r"D:\Torrents\Cutie Honey\BDMV"
+        );
+        assert_eq!(
+            super::normalize_windows_explorer_path(r"\\?\UNC\server\share/movies\disc1"),
+            r"\\server\share\movies\disc1"
+        );
+        assert_eq!(
+            super::normalize_windows_explorer_path(r"D:/"),
+            r"D:\"
+        );
+    }
+
     #[test]
     fn create_job_is_single_cancellable_and_cleared_on_every_exit() {
         let job = CreateTorrentJob::default();

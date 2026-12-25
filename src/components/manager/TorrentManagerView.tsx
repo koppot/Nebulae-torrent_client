@@ -106,18 +106,11 @@ export const formatAnnounceUntil = (ts: number): string => {
   return `${Math.floor(d / 86400)}d ${Math.floor((d % 86400) / 3600)}h`;
 };
 
-// A torrent's data usually lands inside a top-level folder named by the
-// torrent itself; Finder should open THAT folder, not the download root.
-export const resolveTorrentDataDir = (t: {
-  save_path: string;
-  files?: { name: string }[];
-}): string => {
-  const roots = (t.files ?? []).map((f) => f.name.split('/')[0]).filter(Boolean);
-  if (roots.length > 0 && roots.every((r) => r === roots[0])) {
-    return `${t.save_path}/${roots[0]}`;
-  }
-  return t.save_path;
-};
+import { resolveTorrentDataDir, revealTargetLabel } from '../../lib/revealPath';
+export { resolveTorrentDataDir };
+
+const isMac =
+  typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac');
 
 interface ContextMenuState {
   visible: boolean;
@@ -2521,14 +2514,15 @@ export const TorrentManagerView: React.FC = () => {
                 try {
                   await invoke('open_torrent_folder', { path: resolveTorrentDataDir(t) });
                 } catch (err: unknown) {
-                  showNotice(`Could not reveal in Finder:\n${err}`);
+                  const target = revealTargetLabel(isMac);
+                  showNotice(`Could not reveal in ${target}:\n${err}`);
                 }
               }
             }}
             className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#e50914] text-white text-left transition"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>Show in Finder</span>
+            <span>{`Show in ${revealTargetLabel(isMac)}`}</span>
           </button>
           <button
             onClick={() => {
