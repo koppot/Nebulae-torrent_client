@@ -488,8 +488,8 @@ mod tests {
     #[test]
     fn test_available_update_info_serialization() {
         let info = AvailableUpdateInfo {
-            version: "0.2.9".to_string(),
-            current_version: "0.2.8".to_string(),
+            version: "0.2.10".to_string(),
+            current_version: "0.2.9".to_string(),
             date: Some("2026-11-21T12:00:00Z".to_string()),
             body: Some("Bug fixes and improvements".to_string()),
         };

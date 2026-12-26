@@ -59,9 +59,11 @@ resources/vlc/THANKS.txt	stock-zip text file now staged in 0.2.9
 resources/build-manifest.json	staging manifest, per build
 resources/licenses/README.txt	license/patch text update in 0.2.9
 resources/licenses/vlc-3.0.23/patches/README.md	license/patch text update in 0.2.9
-resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch	license/patch text update in 0.2.9
+resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch	license/patch text update in 0.2.9 / 0.2.10 (ASI-50 live scaling)
 resources/licenses/vlc-3.0.23/patches/d3d11-hdr-sdr-tonemap.patch	license/patch text update in 0.2.9
-resources/vlc/plugins/access/liblibbluray_plugin.dll	patched Blu-ray plugin rebuild (0.2.9 libbluray 1.5.0 patch set)
+resources/vlc/plugins/access/libbluray-awt-j2se-1.5.0.jar	Round 31 BD-J 1.5.0 jar required in plugins/access next to liblibbluray_plugin.dll (copy in resources/vlc retained)
+resources/vlc/plugins/access/libbluray-j2se-1.5.0.jar	Round 31 BD-J 1.5.0 jar required in plugins/access next to liblibbluray_plugin.dll (copy in resources/vlc retained)
+resources/vlc/plugins/access/liblibbluray_plugin.dll	patched Blu-ray plugin rebuild (0.2.9 libbluray 1.5.0; 0.2.10 ASI-50 live mouse scaling)
 # JRE: Temurin 21.0.12+8 (0.2.8 baseline) -> 21.0.13+9 (0.2.9 default),
 # the build the published 0.2.7 shipped. Every differing file is listed:
 resources/jre/bin/awt.dll	Temurin 21.0.12+8 -> 21.0.13+9 (A12=YES, per-file hashes pinned in jre-21013-files.sha256)

@@ -1,4 +1,4 @@
-# Windows 0.2.9 build recipe (Supermicro, user supermicro\administrator)
+# Windows 0.2.10 build recipe (Supermicro, user supermicro\administrator)
 
 Every path below was measured read-only on Supermicro on 2026-11-26 unless marked (inferred).
 Run the steps in order in one PowerShell window. If any step fails, copy the full
@@ -17,7 +17,7 @@ $Stage = "$Root\stage"        # must not exist yet
 
 ## 1. Fresh clone, exact SHA
 ```powershell
-git clone --branch release/0.2.9-rc https://github.com/koppot/Nebulae-torrent_client.git $Src
+git clone --branch release/v0.2.10-20261226 https://github.com/koppot/Nebulae-torrent_client.git $Src
 cd $Src
 git checkout --detach $Sha
 if ((git rev-parse HEAD).Trim() -ne $Sha) { throw "wrong HEAD" }
@@ -26,7 +26,7 @@ if ((git rev-parse HEAD).Trim() -ne $Sha) { throw "wrong HEAD" }
 ## 2. Inputs that are not in git
 - Frozen daemon: source $Root\checkout\inputs\transmission-daemon-patched-0.2.8.exe,
   7,984,128 bytes, SHA-256 26b644d7fb5310ab74a358944f76e6dbe847d224b6df633e20b6ba591bd80795.
-- Baseline manifest CSV (0.2.9): `scripts\windows\baseline-manifest-0.2.9.csv` (generated from live release `464002546`, `Nebulae-Setup-x64.exe` SHA-256 `d9f78c61...`). The historical 0.2.8 CSV (`task1-manifest-baseline-vs-rev2-rev3.csv`, 268,371 bytes) is kept in history/checkout for provenance only.
+- Baseline manifest CSV (0.2.9, verified baseline for 0.2.10 builds): `scripts\windows\baseline-manifest-0.2.9.csv` (generated from live release `464002546`, `Nebulae-Setup-x64.exe` SHA-256 `d9f78c61...`). The historical 0.2.8 CSV (`task1-manifest-baseline-vs-rev2-rev3.csv`, 268,371 bytes) is kept in history/checkout for provenance only. `baseline-manifest-0.2.10.csv` is generated after building the v0.2.10 release installer.
 - Pinned runtime cache: C:\nebulae-cache (VLC zip, Transmission/Tailscale MSI, VC redist, licences,
   GeoLite2 under C:\nebulae-cache\geo, the 21.0.12+8 and 21.0.13+9 JRE zips, and the pinned
   `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` verified by `pin_webview2_cache.py`).
@@ -48,7 +48,7 @@ If that fails because the registry is unreachable or pnpm is missing, stop and a
 
 ## 4. Gates (cargo check, clippy, tsc)
 ```powershell
-.\scripts\windows\build-windows.ps1 -CommitSha $Sha -ExpectedVersion 0.2.9 -CargoHome "$Root\cargo-home"
+.\scripts\windows\build-windows.ps1 -CommitSha $Sha -ExpectedVersion 0.2.10 -CargoHome "$Root\cargo-home"
 ```
 
 ## 5. Stage the runtime tree (fail-closed)

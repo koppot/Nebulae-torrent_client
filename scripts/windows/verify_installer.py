@@ -165,10 +165,11 @@ def main() -> int:
         want = exp["expected_vlc_tree_files"]
         rep.add("vlc file count", len(vlc_files) == want, f"{len(vlc_files)} files (expected {want})")
 
-        absent = [rel for rel in exp["deny_absent"] if not (vlc / rel).exists()]
-        rep.add("deny-list absent", len(absent) == len(exp["deny_absent"]),
-                f"{len(absent)}/{len(exp['deny_absent'])} absent"
-                + ("" if not absent else f"; PRESENT: {absent}"))
+        present = [rel for rel in exp["deny_absent"] if (vlc / rel).exists()]
+        absent_count = len(exp["deny_absent"]) - len(present)
+        rep.add("deny-list absent", not present,
+                f"{absent_count}/{len(exp['deny_absent'])} absent"
+                + ("" if not present else f"; PRESENT: {present}"))
 
         forbidden = [f for f in vlc_files if Path(f).name in exp["forbidden"]["basename_any_depth"]]
         rep.add("forbidden BD-J jars", not forbidden, "none present" if not forbidden else str(forbidden))
@@ -201,7 +202,9 @@ def main() -> int:
             got = sha256(p)
             ok = got == meta["sha256"] and p.stat().st_size == meta["size"]
             detail = f"{p.stat().st_size} B {got[:16]}…"
-            if not ok and "baseline_028_sha256" in meta and got == meta["baseline_028_sha256"]:
+            if not ok and "baseline_029_sha256" in meta and got == meta["baseline_029_sha256"]:
+                rep.add(f"pin {rel}", False, detail + " = 0.2.9 baseline binary (stale; expected v0.2.10 build)")
+            elif not ok and "baseline_028_sha256" in meta and got == meta["baseline_028_sha256"]:
                 rep.add(f"pin {rel}", False, detail + " = 0.2.8 baseline binary (documented deviation, needs approval to ship)")
             else:
                 rep.add(f"pin {rel}", ok, detail)
@@ -348,6 +351,11 @@ def main() -> int:
                     continue
                 if base and rel.startswith("resources/") and not rel.startswith(
                         ("resources/vlc/plugins/", "resources/vlc/locale/")):
+                    # Files explicitly re-pinned for this release in expected-values.json
+                    # are strictly verified by the `pin <rel>` check above; do not false-fail
+                    # them against an older baseline CSV.
+                    if rel in exp.get("pinned", {}):
+                        continue
                     checked += 1
                     if sha256(p) != base:
                         wrong += 1

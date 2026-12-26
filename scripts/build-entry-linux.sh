@@ -10,7 +10,7 @@
 # "Inject bundled player + engine into AppImage"). Build it from CI or port
 # those steps here as a separate approved change.
 #
-# Usage: ./scripts/build-entry-linux.sh --commit <SHA> --version 0.2.9
+# Usage: ./scripts/build-entry-linux.sh --commit <SHA> --version 0.2.10
 set -eu
 
 COMMIT=""; VERSION=""; BASELINE="${NEBULAE_BASELINE_DEB:-}"

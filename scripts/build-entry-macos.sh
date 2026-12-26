@@ -13,7 +13,7 @@
 #   verify-macos-app.sh  ->  package-macos-dmg.sh (+ app zip)  ->  read-only dmg mount check.
 #
 # Usage (on the macOS build machine, from the repository root):
-#   ./scripts/build-entry-macos.sh --commit <FULL SHA> --version 0.2.9 \
+#   ./scripts/build-entry-macos.sh --commit <FULL SHA> --version 0.2.10 \
 #       --target aarch64-apple-darwin|x86_64-apple-darwin [--out DIR]
 #
 # --verify-only: no rebuild. Runs only the commit gate, the version gate and the

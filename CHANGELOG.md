@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.10] - 2026-12-26
+
+### Added
+- **Rotating VLC diagnostics log (`vlc_log`)**: Registers `libvlc_log_set` writing errors/warnings (and verbose output when `NEBULAE_VLC_VERBOSE=1`) to a bounded rotating `nebulae_vlc.log` under the app log directory. Redacts user home names, disc/torrent content names, and secrets while keeping `libbluray` jar and JRE search paths readable. Wraps the callback in `catch_unwind` and guards null `va_list` before `vsnprintf` (preventing Linux x86_64 SIGSEGV).
+- **Runtime asset protocol scope**: Dynamically grants recursive asset read access only to configured, existing non-root library/download/torrent folders via `asset_protocol_scope().allow_directory` instead of exposing whole drives (e.g., `D:/**`) in `tauri.conf.json`.
+- **Add Torrent UX (`ASI-45`, `ASI-46`)**: Exposes the staged `Root Folder Name (on disk)` field without opening Inspect Content; adds a `Verify existing files before starting` checkbox when renaming onto existing content (triggering `torrent-verify` on Transmission); shows a dismissible amber banner when the active status filter hides a newly added torrent.
+
+### Changed
+- **Windows Direct3D 11 hardware blending default ON (`ASI-48`, `ASI-49`)**: Re-enables D3D11 hardware subpicture blending by default on Windows (reversing `a37715b`'s `--no-direct3d11-hw-blending` default) based on user testing showing BD-J menu text and disc subtitles work with hardware blending enabled. Adds explicit opt-out env var `NEBULAE_DISABLE_D3D11_HW_BLENDING=1` (also `true`/`yes`) to restore software blending.
+- **Windows BD-J 1.5.0 jar staging & verification**: Requires `libbluray-j2se-1.5.0.jar` and `libbluray-awt-j2se-1.5.0.jar` in both `resources/vlc/plugins/access/` (next to `liblibbluray_plugin.dll`) and `resources/vlc/`. Removes the root-only fallback in `scripts/windows/verify_installer.py`.
+- **Windows build pins & verification**:
+  - Updated `liblibbluray_plugin.dll` pin to `681,212` B (`d62e692b...`, stripped, `109/109` export parity, ASI-50 live scaling) and `bluray-menu-first.patch` pin to `13,244` B CRLF (`d4fe3eec...`).
+  - Re-pinned embedded WebView2 offline installer to `295,200,992` B (`3676000d...`, CN=Microsoft Corporation) with local cache seeding (`pin_webview2_cache.py`).
+  - Fixed `fetch_inputs.py --verify-only/--offline` so mismatched cached files are never deleted.
+  - Fixed `verify_installer.py` deny-list wording quirk (`PRESENT:` was printed when all items were absent) and deferred baseline CSV hash comparison for files explicitly re-pinned in `expected-values.json`.
+  - Aligned `expected-values.json` JRE anchor entries with the default `Temurin 21.0.13+9` (`4f1df3e1...` / `a778dc86...`).
+
+### Fixed
+- **UHD Blu-ray disc menu mouse scaling (`ASI-50`)**: Restores live `p_fmt_src` vs `ov->width/height` coordinate scaling inside `patches/vlc-3.0.23/bluray-menu-first.patch` (`bluray.c` `onMouseEvent`), attaches mouse callbacks for background vouts, removes the Rust byte-scan heuristic and Rust-side halving, and adds `[menu-input] bluray mouse` diagnostic logging. Verified on Supermicro (7/7 discs: *Suzume* UHD, *Mary and the Witch's Flower* UHD, *Patlabor 2* UHD, *Fuuka*, *Megazone 23*, *Banner of the Stars III*, *Patapata Hikousen*).
+- **Windows Explorer reveal (`ASI-47`)**: Displays `"Show in Explorer"` (with Explorer error text) outside macOS, builds paths with platform separators, and normalizes separators without `\\?\` prefixes.
+- **Settings push isolation (`ASI-40`)**: Sends `incomplete-dir` to Transmission only when enabled and absolute, isolates failures so port changes still reach the engine, and renders partial-apply warnings in amber (`text-amber-400`) instead of green.
+- **Context menu clamping/flipping (`ASI-41`)**: Flips and clamps Manager and Media context menus inside the viewport using measured menu dimensions.
+- **Create-torrent cancel (`ASI-39`)** & **blank title recovery (`ASI-38`)**: Confirmed on isolated Windows profile (`create_small.torrent` created cleanly; mid-hash cancel stops cleanly with zero output files and resets dialog; blank DB title override recovers to torrent name).
+
+### Known Issues & Limitations
+- **D3D11 hardware blending on real GPU (`known, unverified on real GPU`)**: On Supermicro RDP/WARP (no discrete GPU), *Fuuka* (1080p BD) showed 1px HDMV quad seams (`x=1857, 2347, 2518`, `y=1311`) and a slight pink bar RGB shift `(220,59,91) → (207,41,93)` with D3D11 hardware blending enabled. This was **not** checked on a real physical GPU. Workaround: set `NEBULAE_DISABLE_D3D11_HW_BLENDING=1`.
+- **Single-digit peer-ID regex (`0.2.10`)**: Patch version `10` cannot be encoded in the tracker single-digit pattern `/^-NE0([0-9])([0-9])0-/`. Native Nebulae peer-ID identity gracefully falls back to stock `Transmission/4.1.3` (`-TR4130-`), and Settings displays the limitation notice.
+- **Deferred to `v0.2.11`**: `NEBULAE_DATA_DIR` isolation fixes (`asset_scope.rs` thumbnails directory, `external_media_path`), and hardcoded HTTP `.user_agent("Nebulae/0.2.7")` / `"Nebulae/0.2.5"` strings in `adc_device.rs`, `adc_download.rs`, `inbox.rs`, and `tracker.rs`.
+- **Not tested in `v0.2.10` release verification**: macOS disc-menu runtime, Linux runtime, non-ASCII `V:\` asset path, reporter discs for `ASI-48`/`ASI-49` (*Outlanders* 7629, *Cutie Honey* 7439), D3D11 hardware blending on a real GPU, and `100%/125%/150%` Windows DPI scaling.
+
+---
+
 ## [0.2.8] - 2026-11-18
 
 ### Added (since the first 0.2.8 candidates)

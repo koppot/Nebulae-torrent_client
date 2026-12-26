@@ -1,6 +1,6 @@
 {
-  "_comment": "Expected values for the Nebulae 0.2.9 Windows build verify gate. All sizes and hashes measured from the published 0.2.8 installer extraction (/tmp/neb/x/0.2.8-published, 963 files) and re-measured frozen inputs; the pinned VLC/engine hashes are the Task 5 frozen inputs and were asserted equal to the 0.2.8 baseline at generation time. DEVIATION: the 0.2.8 baseline shipped bluray plugin ef4956a34452ce8ea3a678de4717467626f64701a44d409a1999b9f0f0e74c9a (1,883,648 B); per Task 5 the rc pins c5ad85b6 (rev2/rev3 binary, provenance documented on Task 3 \u00a75). The verify gate reports the bluray pin against c5ad85b6 and flags the 0.2.8 baseline as an expected deviation.",
-  "version": "0.2.9",
+  "_comment": "Expected values for the Nebulae 0.2.10 Windows build verify gate. Baseline: published v0.2.9 release 464002546 (tag v0.2.9 at d480bf6f4ea52b0c39b1ef9fd653d17c8796e63c, baseline-manifest-0.2.9.csv). v0.2.10 updates liblibbluray_plugin.dll (ASI-50 commit 2325c7b, d62e692b...) and its bundled patch text (bluray-menu-first.patch, CRLF d4fe3eec...), re-pins the WebView2 offline installer (3676000d..., Round 31 approved), aligns the JRE pinned anchors with default Temurin 21.0.13+9, and keeps libbluray 1.5.0 jars required in both resources/vlc/plugins/access/ and resources/vlc/.",
+  "version": "0.2.10",
   "toolchain": "stable-x86_64-pc-windows-gnu",
   "build_host": {
     "_comment": "Measured read-only on Supermicro 2026-11-26 (round 3, Part 2) for the administrator build user; the final build runs as this user (owner of the Rust toolchain). The earlier dev-user attempt failed at the toolchain gate (Task 5 report section 25).",
@@ -88,10 +88,18 @@
       "sha256": "e1be02cd0dca2f515f7f67b12cf0f5e425d762d3051506ca2e744e5da0dd9993"
     },
     "resources/vlc/plugins/access/liblibbluray_plugin.dll": {
-      "size": 1882814,
-      "sha256": "c5ad85b60e47c328997337ee7f4d62ba870957624f4eeb890ea52796b6e3a3ff",
+      "size": 681212,
+      "sha256": "d62e692b754d2f4f0ee8a64f0ec561143e8e17607846820e5d23ec525d5f8fb7",
+      "baseline_029_sha256": "c5ad85b60e47c328997337ee7f4d62ba870957624f4eeb890ea52796b6e3a3ff",
       "baseline_028_sha256": "ef4956a34452ce8ea3a678de4717467626f64701a44d409a1999b9f0f0e74c9a",
-      "note": "Task 3 \u00a75 decision; swap to ef4956a3 is diagnostic-only and needs approval"
+      "note": "v0.2.10 ASI-50 rebuild (commit 2325c7b, stripped, 109/109 export parity, live p_fmt_src/plane mouse scaling)"
+    },
+    "resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch": {
+      "size": 13244,
+      "sha256": "d4fe3eec2c40838d5e201538956f126a4df05ec6a7900fdeb1cc41a1c46b9fe5",
+      "lf_sha256": "de611b637704f23593aa2c1c2e0ede3cc9536aa7888fe486887f2bc921e2eb93",
+      "baseline_029_sha256": "49e6a439ecf05fc576cfbf0f991e1b6d7fdefeb8e63d42cf3184e058ea4509d7",
+      "note": "v0.2.10 ASI-50 patch text (Windows CRLF checkout of commit 2325c7b)"
     },
     "resources/vlc/libvlc.dll": {
       "size": 456570,
@@ -147,11 +155,11 @@
     },
     "resources/jre/release": {
       "size": 1652,
-      "sha256": "389a72d8652a886b4304ec33836cb632df76ae7cce2b7f1c054cff8af3183066"
+      "sha256": "4f1df3e1b759c29b84899c354696827a9a43303703f2cefc08d81240c4929eec"
     },
     "resources/jre/bin/server/jvm.dll": {
-      "size": 13919864,
-      "sha256": "e92b9a0cbe431c5ed0b6ffd55932a04b23df812d77d282859f1a3e6f35218448"
+      "size": 14003320,
+      "sha256": "a778dc86bead1b093a557d14aa5b8a26473dfae7cae10b46053a37dfd1ea8e32"
     }
   },
   "jre_inputs": {
