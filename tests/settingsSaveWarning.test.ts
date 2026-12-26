@@ -13,6 +13,10 @@ globalThis.window = {
 } as any;
 
 import { useSettingsStore } from '../src/stores/settingsStore.ts';
+import {
+  classifySettingsStatusMessage,
+  settingsStatusClassName,
+} from '../src/lib/settingsStatusTone.ts';
 
 test('saveSettings surfaces live-apply warning without rolling back persisted settings', async () => {
   mockWarning = 'Settings saved, but the running engine rejected some changes: incomplete-dir';
@@ -27,4 +31,17 @@ test('saveSettings surfaces live-apply warning without rolling back persisted se
   mockWarning = null;
   const clean = await useSettingsStore.getState().saveSettings({ listening_port: 51415 });
   assert.equal(clean, null);
+});
+
+test('SettingsModal warning status renders amber instead of green (ASI-40)', () => {
+  const warnMsg =
+    "Settings saved, but the running engine rejected some changes: incomplete-dir ignored because path is not absolute: 'rel\\incomplete'";
+  assert.equal(classifySettingsStatusMessage(warnMsg), 'warning');
+  assert.match(settingsStatusClassName(warnMsg), /text-amber-400/);
+
+  assert.equal(classifySettingsStatusMessage('Error saving preferences: boom'), 'error');
+  assert.match(settingsStatusClassName('Error saving preferences: boom'), /text-\[#e50914\]/);
+
+  assert.equal(classifySettingsStatusMessage('Preferences applied successfully'), 'success');
+  assert.match(settingsStatusClassName('Preferences applied successfully'), /text-emerald-400/);
 });

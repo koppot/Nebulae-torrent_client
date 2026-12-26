@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { settingsStatusClassName } from '../../lib/settingsStatusTone';
 import { useTorrentStore } from '../../stores/torrentStore';
 import { AdcClientPriorityPanel } from '../settings/AdcClientPriorityPanel';
 import { speedDisplayControl } from '../../lib/speedDisplay';
@@ -2649,13 +2650,7 @@ export const SettingsModal: React.FC = () => {
             </button>
             <div className="text-[11px] font-mono text-[#a3a3a3]">
               {statusMessage ? (
-                <span
-                  className={
-                    statusMessage.startsWith('Error')
-                      ? 'text-[#e50914] font-semibold'
-                      : 'text-emerald-400 font-semibold'
-                  }
-                >
+                <span className={settingsStatusClassName(statusMessage)}>
                   {statusMessage}
                 </span>
               ) : Object.keys(pendingChanges).length > 0 ? (

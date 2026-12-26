@@ -1537,21 +1537,19 @@ impl VlcSession {
                 args.push(CString::new("--aout=adummy").unwrap());
             }
 
-            // Subpicture hardware blending in Direct3D 11 causes 1px horizontal and vertical line
-            // artifacts around HDMV Interactive Graphics button quads (Fuuka disc menu) due to
-            // bilinear sampler edge clamping and quad viewport rasterization boundaries.
-            // Disabling Direct3D 11 hardware blending delegates subpicture compositing to VLC core's
-            // software blender, which composites bit-perfect subpictures directly into the video
-            // buffer before D3D11 presentation, matching macOS behavior and completely eliminating
-            // the unwanted lines.
-            // Experiment switch (off by default): NEBULAE_ENABLE_D3D11_HW_BLENDING=1 omits this flag.
-            let d3d11_exp = std::env::var("NEBULAE_ENABLE_D3D11_HW_BLENDING").ok();
-            if should_disable_d3d11_hw_blending(d3d11_exp.as_deref()) {
-                args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
-            } else {
-                tracing::warn!(
-                    "EXPERIMENT-NOT-FOR-RELEASE: NEBULAE_ENABLE_D3D11_HW_BLENDING is set; omitting --no-direct3d11-hw-blending"
+            // Direct3D 11 hardware subpicture blending is enabled by default on
+            // Windows (v0.2.10+). Disabling it in a37715b (to work around 1px
+            // edge lines around HDMV button quads on some setups) delegated
+            // blending to VLC core's software blender, which broke BD-J menu
+            // text and disc subtitles for users (ASI-48, ASI-49; user-tested
+            // fix with hardware blending enabled). Keep an explicit opt-out
+            // env var for anyone who hits the a37715b 1px line artifacts.
+            let d3d11_disable = std::env::var("NEBULAE_DISABLE_D3D11_HW_BLENDING").ok();
+            if should_disable_d3d11_hw_blending(d3d11_disable.as_deref()) {
+                tracing::info!(
+                    "NEBULAE_DISABLE_D3D11_HW_BLENDING is set; passing --no-direct3d11-hw-blending"
                 );
+                args.push(CString::new("--no-direct3d11-hw-blending").unwrap());
             }
         }
         let argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr() as *const c_char).collect();
@@ -2339,13 +2337,13 @@ mod tests {
 }
 
 /// Returns `true` when Nebulae should pass `--no-direct3d11-hw-blending` on
-/// Windows (the default shipped behavior). Setting the off-by-default
-/// experiment env var `NEBULAE_ENABLE_D3D11_HW_BLENDING` to `1`, `true`, or
-/// `yes` (case-insensitive) omits the flag so Windows testers can compare
-/// D3D11 hardware subpicture blending against software blending (ASI-48/49).
+/// Windows. Since v0.2.10, Direct3D 11 hardware blending is enabled by default
+/// (fixing ASI-48/49 per user test); setting
+/// `NEBULAE_DISABLE_D3D11_HW_BLENDING` to `1`, `true`, or `yes`
+/// (case-insensitive) opts back into software blending (the `a37715b` fallback).
 #[allow(dead_code)]
 pub(crate) fn should_disable_d3d11_hw_blending(env_val: Option<&str>) -> bool {
-    !matches!(
+    matches!(
         env_val.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
         Some("1") | Some("true") | Some("yes")
     )
@@ -2356,13 +2354,14 @@ mod vlc_d3d11_experiment_tests {
     use super::should_disable_d3d11_hw_blending;
 
     #[test]
-    fn d3d11_hw_blending_stays_disabled_by_default() {
-        assert!(should_disable_d3d11_hw_blending(None));
-        assert!(should_disable_d3d11_hw_blending(Some("")));
-        assert!(should_disable_d3d11_hw_blending(Some("0")));
-        assert!(should_disable_d3d11_hw_blending(Some("false")));
-        assert!(!should_disable_d3d11_hw_blending(Some("1")));
-        assert!(!should_disable_d3d11_hw_blending(Some("true")));
-        assert!(!should_disable_d3d11_hw_blending(Some("YES")));
+    fn d3d11_hw_blending_is_enabled_by_default_with_opt_out() {
+        assert!(!should_disable_d3d11_hw_blending(None));
+        assert!(!should_disable_d3d11_hw_blending(Some("")));
+        assert!(!should_disable_d3d11_hw_blending(Some("0")));
+        assert!(!should_disable_d3d11_hw_blending(Some("false")));
+        assert!(should_disable_d3d11_hw_blending(Some("1")));
+        assert!(should_disable_d3d11_hw_blending(Some("true")));
+        assert!(should_disable_d3d11_hw_blending(Some("YES")));
+        assert!(should_disable_d3d11_hw_blending(Some("  True  ")));
     }
 }
