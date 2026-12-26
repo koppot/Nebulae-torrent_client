@@ -200,8 +200,14 @@ def main() -> int:
                 rep.add(f"pin {rel}", False, "MISSING")
                 continue
             got = sha256(p)
-            ok = got == meta["sha256"] and p.stat().st_size == meta["size"]
-            detail = f"{p.stat().st_size} B {got[:16]}…"
+            got_size = p.stat().st_size
+            ok = (got == meta["sha256"] and got_size == meta["size"]) or (
+                "alt_sha256" in meta
+                and "alt_size" in meta
+                and got == meta["alt_sha256"]
+                and got_size == meta["alt_size"]
+            )
+            detail = f"{got_size} B {got[:16]}…"
             if not ok and "baseline_029_sha256" in meta and got == meta["baseline_029_sha256"]:
                 rep.add(f"pin {rel}", False, detail + " = 0.2.9 baseline binary (stale; expected v0.2.10 build)")
             elif not ok and "baseline_028_sha256" in meta and got == meta["baseline_028_sha256"]:

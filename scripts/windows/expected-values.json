@@ -1,5 +1,5 @@
 {
-  "_comment": "Expected values for the Nebulae 0.2.10 Windows build verify gate. Baseline: published v0.2.9 release 464002546 (tag v0.2.9 at d480bf6f4ea52b0c39b1ef9fd653d17c8796e63c, baseline-manifest-0.2.9.csv). v0.2.10 updates liblibbluray_plugin.dll (ASI-50 commit 2325c7b, d62e692b...) and its bundled patch text (bluray-menu-first.patch, CRLF d4fe3eec...), re-pins the WebView2 offline installer (3676000d..., Round 31 approved), aligns the JRE pinned anchors with default Temurin 21.0.13+9, and keeps libbluray 1.5.0 jars required in both resources/vlc/plugins/access/ and resources/vlc/.",
+  "_comment": "Expected values for the Nebulae 0.2.10 Windows build verify gate. Baseline: published v0.2.9 release 464002546 (tag v0.2.9 at d480bf6f4ea52b0c39b1ef9fd653d17c8796e63c, baseline-manifest-0.2.9.csv). v0.2.10 updates liblibbluray_plugin.dll (ASI-50 commit 2325c7b, d62e692b...) and its bundled patch text (bluray-menu-first.patch, LF de611b63... / CRLF d4fe3eec...), re-pins the WebView2 offline installer (3676000d..., Round 31 approved), aligns the JRE pinned anchors with default Temurin 21.0.13+9, and keeps libbluray 1.5.0 jars required in both resources/vlc/plugins/access/ and resources/vlc/.",
   "version": "0.2.10",
   "toolchain": "stable-x86_64-pc-windows-gnu",
   "build_host": {
@@ -95,11 +95,12 @@
       "note": "v0.2.10 ASI-50 rebuild (commit 2325c7b, stripped, 109/109 export parity, live p_fmt_src/plane mouse scaling)"
     },
     "resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch": {
-      "size": 13244,
-      "sha256": "d4fe3eec2c40838d5e201538956f126a4df05ec6a7900fdeb1cc41a1c46b9fe5",
-      "lf_sha256": "de611b637704f23593aa2c1c2e0ede3cc9536aa7888fe486887f2bc921e2eb93",
+      "size": 12934,
+      "sha256": "de611b637704f23593aa2c1c2e0ede3cc9536aa7888fe486887f2bc921e2eb93",
+      "alt_size": 13244,
+      "alt_sha256": "d4fe3eec2c40838d5e201538956f126a4df05ec6a7900fdeb1cc41a1c46b9fe5",
       "baseline_029_sha256": "49e6a439ecf05fc576cfbf0f991e1b6d7fdefeb8e63d42cf3184e058ea4509d7",
-      "note": "v0.2.10 ASI-50 patch text (Windows CRLF checkout of commit 2325c7b)"
+      "note": "v0.2.10 ASI-50 patch text (LF primary enforced by .gitattributes; CRLF alt accepted for pre-.gitattributes checkouts)"
     },
     "resources/vlc/libvlc.dll": {
       "size": 456570,

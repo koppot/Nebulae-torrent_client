@@ -1,0 +1,2 @@
+# Keep patch files LF on every OS (macOS, Linux, Windows) so hashes match across platforms.
+*.patch text eol=lf

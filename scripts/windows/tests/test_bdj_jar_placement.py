@@ -158,6 +158,46 @@ class VerifyInstallerBdjJarLocation(unittest.TestCase):
             rows2 = {r["check"]: r for r in json.loads(report2.read_text(encoding="utf-8"))}
             self.assertEqual(rows2["manifest cross-check"]["result"], "FAIL")
 
+    def test_pin_accepts_lf_and_crlf_alt_variants(self):
+        import hashlib
+
+        lf = b"line1\nline2\n"
+        crlf = b"line1\r\nline2\r\n"
+        for label, payload, expect_ok in (
+            ("lf", lf, True),
+            ("crlf", crlf, True),
+            ("tampered", b"line1\nline3\n", False),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                root = t / "payload"
+                _put(root, "nebulae.exe", f"{SHA}-clean".encode())
+                _put(root, "resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch", payload)
+                exp_path = t / "expected.json"
+                exp_data = json.loads((SCRIPTS_WIN / "expected-values.json").read_text(encoding="utf-8"))
+                exp_data["pinned"] = {
+                    "resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch": {
+                        "size": len(lf),
+                        "sha256": hashlib.sha256(lf).hexdigest(),
+                        "alt_size": len(crlf),
+                        "alt_sha256": hashlib.sha256(crlf).hexdigest(),
+                    }
+                }
+                exp_path.write_text(json.dumps(exp_data), encoding="utf-8")
+                report = t / "report.json"
+                subprocess.run(
+                    [sys.executable, str(VERIFY), "--dir", str(root), "--expected-sha", SHA,
+                     "--expected", str(exp_path), "--report", str(report)],
+                    capture_output=True, text=True,
+                )
+                rows = {r["check"]: r for r in json.loads(report.read_text(encoding="utf-8"))}
+                want = "PASS" if expect_ok else "FAIL"
+                self.assertEqual(
+                    rows["pin resources/licenses/vlc-3.0.23/patches/bluray-menu-first.patch"]["result"],
+                    want,
+                    f"variant={label}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
