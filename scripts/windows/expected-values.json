@@ -102,6 +102,41 @@
       "baseline_029_sha256": "49e6a439ecf05fc576cfbf0f991e1b6d7fdefeb8e63d42cf3184e058ea4509d7",
       "note": "v0.2.10 ASI-50 patch text (LF primary enforced by .gitattributes; CRLF alt accepted for pre-.gitattributes checkouts)"
     },
+    "resources/licenses/vlc-3.0.23/patches/bluray-playlist-id.patch": {
+      "size": 3333,
+      "sha256": "13535494e9f5cbe71f8b66fc04ea4cdae40542097c038c45988d1693b0544dd0",
+      "alt_size": 3410,
+      "alt_sha256": "5efc4debced023c4ee3c8673f079c458d7bf41ef040d11fae08b329724e18ab5",
+      "note": "Unchanged from v0.2.9 (LF enforced by .gitattributes; alt matches v0.2.9 CRLF CSV)"
+    },
+    "resources/licenses/vlc-3.0.23/patches/d3d11-hdr-sdr-tonemap.patch": {
+      "size": 10865,
+      "sha256": "1b046e7ea822b8e215b7c4d1977d03e3deb5d5ab763940c37077cf57fb4da0b4",
+      "alt_size": 11101,
+      "alt_sha256": "6b656cae444ee42fbe958f2419b5c31f1e491c48c7308aa643f33a06306cb55a",
+      "note": "Unchanged from v0.2.9 (LF enforced by .gitattributes; alt matches v0.2.9 CRLF CSV)"
+    },
+    "resources/licenses/vlc-3.0.23/patches/hdr-tonemap.patch": {
+      "size": 12159,
+      "sha256": "2ecbd8aae73912b7eb00d7e8d29de7773128ff44ffbf612a88cd3387eccf72a1",
+      "alt_size": 12451,
+      "alt_sha256": "88067909fa91f148082c67ab12d5fc9bbb04f87d9815c7949739a04d591aa231",
+      "note": "Unchanged from v0.2.9 (LF enforced by .gitattributes; alt matches v0.2.9 CRLF CSV)"
+    },
+    "resources/licenses/vlc-3.0.23/patches/navigate-menu.patch": {
+      "size": 2024,
+      "sha256": "42b33ff931ecea46aae2ba0cc4624ccb46eb1eda9067c2caa83cc737d8951ea8",
+      "alt_size": 2077,
+      "alt_sha256": "8ef6daa6b74c5f494db3258bdd5b34e0bb36b889761f14262a0936ff9f535a40",
+      "note": "Unchanged from v0.2.9 (LF enforced by .gitattributes; alt matches v0.2.9 CRLF CSV)"
+    },
+    "resources/licenses/vlc-3.0.23/patches/vt-305.patch": {
+      "size": 2833,
+      "sha256": "ae4ad524c17b6fc766b8bf922ce00e15256f731fb3aaf1d705f81af9e7638e60",
+      "alt_size": 2899,
+      "alt_sha256": "9df3df606138c68d496f771fcaf5ba1d86789eb8509ee24e1a717b85b89f2822",
+      "note": "Unchanged from v0.2.9 (LF enforced by .gitattributes; alt matches v0.2.9 CRLF CSV)"
+    },
     "resources/vlc/libvlc.dll": {
       "size": 456570,
       "sha256": "07eab3d7e7fd0ccdbcd99b9a97d2effa7a6a3885472a7c36011f6da04b80748d"
