@@ -406,47 +406,6 @@ pub unsafe fn bluray_menu_open(lib: &VlcLib, mp: usize) -> Option<bool> {
     }
 }
 
-/// Scale Windows mouse coordinates for 4K UHD Blu-ray interactive menus when the
-/// bundled `liblibbluray_plugin.dll` lacks `3840x2160 -> 1920x1080` scaling:
-/// VLC's `events.c` maps coordinates out of `active_rect` into `3840x2160`,
-/// whereas libbluray's IG overlay expects `1920x1080`, so halving relative to
-/// `active_rect` restores 1:1 hotspot alignment across any DPI or window size.
-pub fn scale_uhd_bluray_menu_point(
-    pt_x: i32,
-    pt_y: i32,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) -> (i32, i32) {
-    if right <= left || bottom <= top {
-        return (pt_x, pt_y);
-    }
-    let width = right - left;
-    let height = bottom - top;
-    let rel_x = (pt_x - left).clamp(0, width);
-    let rel_y = (pt_y - top).clamp(0, height);
-    (left + rel_x / 2, top + rel_y / 2)
-}
-
-/// Inspect raw `liblibbluray_plugin.dll` bytes to detect whether Hunk 2 of
-/// `bluray-menu-first.patch` (`vid_w = 3840; vid_h = 2160;`) is compiled in,
-/// preventing double-scaling once the rebuilt Windows DLL ships.
-pub fn dll_contains_uhd_mouse_scaling(bytes: &[u8]) -> bool {
-    let w_bytes = 3840u32.to_le_bytes();
-    let h_bytes = 2160u32.to_le_bytes();
-    for (idx, win) in bytes.windows(4).enumerate() {
-        if win == w_bytes {
-            let start = idx.saturating_sub(128);
-            let end = (idx + 132).min(bytes.len());
-            if bytes[start..end].windows(4).any(|w| w == h_bytes) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 /// Return the 0-based index of the first title marked with INPUT_TITLE_MENU, if any.
 /// Returns `None` when `BDMV/index.bdmv` proves the Blu-ray disc has no authored
 /// Top Menu (`id_ref == 0xFFFF`), filtering out VLC's unconditional placeholder entry.
@@ -2313,28 +2272,46 @@ mod tests {
     }
 
     #[test]
-    fn uhd_bluray_menu_point_scaling_and_dll_detection() {
-        assert_eq!(
-            scale_uhd_bluray_menu_point(960, 540, 0, 0, 1920, 1080),
-            (480, 270)
-        );
-        assert_eq!(
-            scale_uhd_bluray_menu_point(900, 500, 100, 50, 1700, 950),
-            (500, 275)
-        );
-        assert_eq!(scale_uhd_bluray_menu_point(10, 20, 0, 0, 0, 0), (10, 20));
+    fn menu_mouse_coordinate_mapping_is_invariant_across_dpi_and_bluray_scaling() {
+        // ASI-50: Rust no longer halves UHD menu points or byte-scans
+        // liblibbluray_plugin.dll. Scaling happens solely inside bluray.c
+        // onMouseEvent using live (src_w, src_h) vs (ov_w, ov_h).
+        // Verify that a logical click (226, 642) in a 1280x721 viewport maps
+        // consistently through CSS * DPR -> events.c -> blurayScaleMousePoint.
+        let scale_plugin =
+            |raw_x: i32, raw_y: i32, src_w: i32, src_h: i32, ov_w: i32, ov_h: i32| {
+                let (mut sx, mut sy) = (raw_x, raw_y);
+                if ov_w > 0 && ov_h > 0 {
+                    if src_w > 0 && src_h > 0 && (src_w != ov_w || src_h != ov_h) {
+                        sx = ((raw_x as i64) * (ov_w as i64) / (src_w as i64)) as i32;
+                        sy = ((raw_y as i64) * (ov_h as i64) / (src_h as i64)) as i32;
+                    }
+                    sx = sx.clamp(0, ov_w - 1);
+                    sy = sy.clamp(0, ov_h - 1);
+                }
+                (sx, sy)
+            };
 
-        assert!(!dll_contains_uhd_mouse_scaling(&[]));
+        for dpr in [1.0_f64, 1.25, 1.5, 2.0] {
+            let cw = (1280.0 * dpr).round() as i64;
+            let ch = (721.0 * dpr).round() as i64;
+            let rx = (226.0 * dpr).round() as i64;
+            let ry = (642.0 * dpr).round() as i64;
 
-        let mut patched = vec![0u8; 64];
-        patched[8..12].copy_from_slice(&3840u32.to_le_bytes());
-        patched[24..28].copy_from_slice(&2160u32.to_le_bytes());
-        assert!(dll_contains_uhd_mouse_scaling(&patched));
+            // 1080p SDR / 1080p HDR / 1080p menu in UHD disc
+            let ev_1080 = ((rx * 1920 / cw) as i32, (ry * 1080 / ch) as i32);
+            let bd_1080 = scale_plugin(ev_1080.0, ev_1080.1, 1920, 1080, 1920, 1080);
+            assert!((bd_1080.0 - 339).abs() <= 1 && (bd_1080.1 - 961).abs() <= 1);
 
-        let mut too_far = vec![0u8; 512];
-        too_far[8..12].copy_from_slice(&3840u32.to_le_bytes());
-        too_far[400..404].copy_from_slice(&2160u32.to_le_bytes());
-        assert!(!dll_contains_uhd_mouse_scaling(&too_far));
+            // UHD 3840x2160 video with 1920x1080 menu plane
+            let ev_uhd = ((rx * 3840 / cw) as i32, (ry * 2160 / ch) as i32);
+            let bd_uhd = scale_plugin(ev_uhd.0, ev_uhd.1, 3840, 2160, 1920, 1080);
+            assert!((bd_uhd.0 - 339).abs() <= 1 && (bd_uhd.1 - 961).abs() <= 1);
+
+            // Native 3840x2160 overlay plane: no halving
+            let bd_native = scale_plugin(ev_uhd.0, ev_uhd.1, 3840, 2160, 3840, 2160);
+            assert_eq!(bd_native, ev_uhd);
+        }
     }
 
     #[test]

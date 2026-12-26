@@ -56,8 +56,8 @@ diff -ruN a/lib/media_player.c b/lib/media_player.c
  libvlc_track_description_t *
          libvlc_get_track_description( libvlc_media_player_t *p_mi,
 diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
---- a/modules/access/bluray.c	2026-11-06 15:59:39
-+++ b/modules/access/bluray.c	2026-11-06 15:59:39
+--- a/modules/access/bluray.c
++++ b/modules/access/bluray.c
 @@ -59,6 +59,7 @@
  
  
@@ -66,7 +66,15 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
  #include <libbluray/bluray-version.h>
  #include <libbluray/keys.h>
  #include <libbluray/meta_data.h>
-@@ -378,6 +379,7 @@
+@@ -143,6 +144,7 @@
+     OverlayStatus       status;
+     subpicture_region_t *p_regions;
+     int                 width, height;
++    int                 src_width, src_height;
+ 
+     /* pointer to last subpicture updater.
+      * used to disconnect this overlay from vout when:
+@@ -378,6 +380,7 @@
  static int   blurayDemux(demux_t *);
  
  static void  blurayInitTitles(demux_t *p_demux, uint32_t menu_titles);
@@ -74,7 +82,7 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
  static int   bluraySetTitle(demux_t *p_demux, int i_title);
  
  static void  blurayOverlayProc(void *ptr, const BD_OVERLAY * const overlay);
-@@ -811,6 +813,11 @@
+@@ -811,6 +814,11 @@
      var_Create( p_demux->p_input, "bluray-playlist-id", VLC_VAR_INTEGER );
      var_SetInteger( p_demux->p_input, "bluray-playlist-id", -1 );
  
@@ -86,7 +94,7 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
      var_AddCallback( p_demux->p_input, "intf-event", onIntfEvent, p_demux );
  
      /* Open BluRay */
-@@ -864,9 +871,8 @@
+@@ -864,9 +872,8 @@
      if (disc_info->aacs_detected) {
          msg_Dbg(p_demux, "Disc is using AACS");
          if (!disc_info->libaacs_detected)
@@ -98,7 +106,7 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
              if (disc_info->aacs_error_code) {
                  switch (disc_info->aacs_error_code) {
                  case BD_AACS_CORRUPTED_DISC:
-@@ -890,9 +896,8 @@
+@@ -890,9 +897,8 @@
      if (disc_info->bdplus_detected) {
          msg_Dbg(p_demux, "Disc is using BD+");
          if (!disc_info->libbdplus_detected)
@@ -110,10 +118,133 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
              BLURAY_ERROR(_("Your system BD+ decoding library does not work. "
                        "Missing configuration?"));
      }
-@@ -2166,6 +2171,27 @@
- }
+@@ -1503,6 +1509,11 @@
+         return 1;
+     }
  
++    if (p_fmt_src && p_fmt_src->i_width > 0 && p_fmt_src->i_height > 0) {
++        p_overlay->src_width = (int)p_fmt_src->i_width;
++        p_overlay->src_height = (int)p_fmt_src->i_height;
++    }
++
+     int res = p_overlay->status == Outdated;
+ 
+     updater_unlock_overlay(p_upd_sys);
+@@ -1525,6 +1536,11 @@
+         return;
+     }
+ 
++    if (p_fmt_src && p_fmt_src->i_width > 0 && p_fmt_src->i_height > 0) {
++        p_overlay->src_width = (int)p_fmt_src->i_width;
++        p_overlay->src_height = (int)p_fmt_src->i_height;
++    }
++
+     /*
+      * When this function is called, all p_subpic regions are gone.
+      * We need to duplicate our regions (stored internally) to this subpic.
+@@ -1603,6 +1619,40 @@
  /*****************************************************************************
+  * User input events:
+  *****************************************************************************/
++static void blurayScaleMousePoint(int raw_x, int raw_y,
++                                  int src_w, int src_h,
++                                  int ov_w, int ov_h,
++                                  int *out_x, int *out_y,
++                                  double *scale_x, double *scale_y)
++{
++    int sx = raw_x;
++    int sy = raw_y;
++    double kx = 1.0;
++    double ky = 1.0;
++
++    if (ov_w > 0 && ov_h > 0) {
++        if (src_w > 0 && src_h > 0 && (src_w != ov_w || src_h != ov_h)) {
++            kx = (double)ov_w / (double)src_w;
++            ky = (double)ov_h / (double)src_h;
++            sx = (int)((int64_t)raw_x * ov_w / src_w);
++            sy = (int)((int64_t)raw_y * ov_h / src_h);
++        }
++        if (sx < 0)
++            sx = 0;
++        else if (sx >= ov_w)
++            sx = ov_w - 1;
++        if (sy < 0)
++            sy = 0;
++        else if (sy >= ov_h)
++            sy = ov_h - 1;
++    }
++
++    *out_x = sx;
++    *out_y = sy;
++    *scale_x = kx;
++    *scale_y = ky;
++}
++
+ static int onMouseEvent(vlc_object_t *p_vout, const char *psz_var, vlc_value_t old,
+                         vlc_value_t val, void *p_data)
+ {
+@@ -1611,11 +1661,50 @@
+     VLC_UNUSED(old);
+     VLC_UNUSED(p_vout);
+ 
+-    if (psz_var[6] == 'm')   //Mouse moved
+-        bd_mouse_select(p_sys->bluray, -1, val.coords.x, val.coords.y);
+-    else if (psz_var[6] == 'c') {
+-        bd_mouse_select(p_sys->bluray, -1, val.coords.x, val.coords.y);
++    int raw_x = val.coords.x;
++    int raw_y = val.coords.y;
++    int ov_w = 0, ov_h = 0, src_w = 0, src_h = 0;
++    int plane_idx = -1;
++
++    vlc_mutex_lock(&p_sys->bdj_overlay_lock);
++    const int planes[2] = { BD_OVERLAY_IG, BD_OVERLAY_PG };
++    for (int i = 0; i < 2; i++) {
++        bluray_overlay_t *ov = p_sys->p_overlays[planes[i]];
++        if (!ov)
++            continue;
++        vlc_mutex_lock(&ov->lock);
++        if (ov->width > 0 && ov->height > 0) {
++            plane_idx = planes[i];
++            ov_w = ov->width;
++            ov_h = ov->height;
++            src_w = ov->src_width;
++            src_h = ov->src_height;
++            vlc_mutex_unlock(&ov->lock);
++            break;
++        }
++        vlc_mutex_unlock(&ov->lock);
++    }
++    vlc_mutex_unlock(&p_sys->bdj_overlay_lock);
++
++    int sx = raw_x, sy = raw_y;
++    double scale_x = 1.0, scale_y = 1.0;
++    blurayScaleMousePoint(raw_x, raw_y, src_w, src_h, ov_w, ov_h,
++                          &sx, &sy, &scale_x, &scale_y);
++
++    int select_rc = -1;
++    if (psz_var[6] == 'm') { // Mouse moved
++        select_rc = bd_mouse_select(p_sys->bluray, -1, (uint16_t)sx, (uint16_t)sy);
++        msg_Info(p_demux,
++                 "[menu-input] bluray mouse move: raw=(%d,%d) src=(%dx%d) plane[%d]=(%dx%d) scale=(%.4f,%.4f) scaled=(%d,%d) select_rc=%d",
++                 raw_x, raw_y, src_w, src_h, plane_idx, ov_w, ov_h,
++                 scale_x, scale_y, sx, sy, select_rc);
++    } else if (psz_var[6] == 'c') {
++        select_rc = bd_mouse_select(p_sys->bluray, -1, (uint16_t)sx, (uint16_t)sy);
+         bd_user_input(p_sys->bluray, -1, BD_VK_MOUSE_ACTIVATE);
++        msg_Info(p_demux,
++                 "[menu-input] bluray mouse click: raw=(%d,%d) src=(%dx%d) plane[%d]=(%dx%d) scale=(%.4f,%.4f) scaled=(%d,%d) select_rc=%d",
++                 raw_x, raw_y, src_w, src_h, plane_idx, ov_w, ov_h,
++                 scale_x, scale_y, sx, sy, select_rc);
+     } else {
+         vlc_assert_unreachable();
+     }
+@@ -2163,6 +2252,27 @@
+     es_out_Control(p_sys->p_out, BLURAY_ES_OUT_CONTROL_ENABLE_OUTPUT);
+ 
+     es_out_Control(p_sys->p_out, BLURAY_ES_OUT_CONTROL_RANDOM_ACCESS, b_random_access);
++}
++
++/*****************************************************************************
 + * blurayTopMenuCall: request the top menu even while the disc masks it
 + *
 + * Warning/intro clips commonly mask the menu-call UO while they play, which
@@ -132,13 +263,10 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
 +    bd_set_player_setting(p_sys->bluray, BLURAY_PLAYER_SETTING_UO_RESTRICTION_LEVEL,
 +                          BLURAY_PLAYER_SETTING_UO_RESTRICTION_RELAXED);
 +    return result;
-+}
-+
-+/*****************************************************************************
-  * bluraySetTitle: select new BD title
-  *****************************************************************************/
- static int bluraySetTitle(demux_t *p_demux, int i_title)
-@@ -2176,7 +2202,7 @@
+ }
+ 
+ /*****************************************************************************
+@@ -2176,7 +2286,7 @@
          int result;
          if (i_title <= 0) {
              msg_Dbg(p_demux, "Playing TopMenu Title");
@@ -147,7 +275,7 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
          } else if (i_title >= (int)p_sys->i_title - 1) {
              msg_Dbg(p_demux, "Playing FirstPlay Title");
              result = bd_play_title(p_sys->bluray, BLURAY_TITLE_FIRST_PLAY);
-@@ -2490,7 +2516,7 @@
+@@ -2490,7 +2600,7 @@
          return sendKeyEvent(p_sys, BD_VK_POPUP);
      case DEMUX_NAV_MENU:
          if (p_sys->b_menu) {
@@ -156,7 +284,7 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
                  p_demux->info.i_update |= INPUT_UPDATE_TITLE | INPUT_UPDATE_SEEKPOINT;
                  return VLC_SUCCESS;
              }
-@@ -2816,6 +2842,8 @@
+@@ -2816,6 +2926,8 @@
  #endif
      case BD_EVENT_MENU:
          p_sys->b_menu_open = e->param;
@@ -165,3 +293,18 @@ diff -ruN a/modules/access/bluray.c b/modules/access/bluray.c
          break;
      case BD_EVENT_POPUP:
          p_sys->b_popup_available = e->param;
+@@ -2943,8 +3055,13 @@
+ 
+                 /* Looks like there's no video stream playing.
+                    Emit blank frame so that BD-J overlay can be drawn. */
+-                if(blurayCreateBackgroundUnlocked(p_demux) != NULL)
++                if(blurayCreateBackgroundUnlocked(p_demux) != NULL) {
+                     p_sys->p_vout = input_GetVout(p_demux->p_input);
++                    if (p_sys->p_vout != NULL) {
++                        var_AddCallback(p_sys->p_vout, "mouse-moved", onMouseEvent, p_demux);
++                        var_AddCallback(p_sys->p_vout, "mouse-clicked", onMouseEvent, p_demux);
++                    }
++                }
+             }
+ 
+             if (p_sys->p_vout != NULL) {
